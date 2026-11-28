@@ -99,4 +99,16 @@ export declare function fetchWindField(bounds: Bounds, options?: WindFieldOption
  * edge: a router told the wind at the boundary continues forever will happily
  * plan a passage through forecast it does not have.
  */
+/**
+ * The last hour a wind field covers in full, epoch ms, or null if it covers none.
+ *
+ * What `routeIsochrone`'s `forecastEndsMs` wants. The last entry of `times` is
+ * not quite it: a model's final hours sometimes come back with gaps, and the
+ * sampler returns nothing where any of the four cells around a position is
+ * missing. Reading back from the end to the first hour with no gaps anywhere
+ * puts the line where the forecast actually stops being usable, so a route
+ * that runs out in that ragged tail is told the forecast ended rather than
+ * that it met a calm.
+ */
+export declare function forecastEndOf(field: WindField): number | null;
 export declare function createWindSampler(field: WindField): WindSampler;
