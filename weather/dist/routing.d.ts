@@ -324,6 +324,21 @@ export interface RouteResult {
      * simulated days is real memory and the passage planner has no use for it.
      */
     fronts: RouteFront[];
+    /**
+     * True where the search stopped because the wind forecast ended, short of
+     * the destination.
+     *
+     * Not a failure of the route. Every other way a passage falls short says
+     * something about the water or the vessel; this one says only that nobody
+     * knows the wind that far ahead yet. The legs are a plan as far as the
+     * forecast reaches, and can be filed and watched as one, then extended as
+     * newer forecasts reach further. Only set when `forecastEndsMs` was given.
+     */
+    forecastEnded: boolean;
+    /** When the forecast ended, as an ISO time, where `forecastEnded` is true. */
+    forecastEndsAt: string | null;
+    /** Great-circle distance still to go from the end of the route, where `forecastEnded` is true. */
+    shortOfDestinationNm: number | null;
 }
 export interface RouteOptions {
     start: {
@@ -344,6 +359,16 @@ export interface RouteOptions {
     headingResolutionDeg?: number;
     /** Give up after this long. Default 240 (ten days). */
     maxHours?: number;
+    /**
+     * The last moment the wind forecast covers, epoch ms. See `forecastEndOf`.
+     *
+     * Without it, a search that runs off the end of the forecast cannot be told
+     * from one that stalled in a gap in the data, and both read as a calm: "no
+     * usable wind was forecast ahead". With it, a passage longer than the
+     * forecast stops with `forecastEnded` set, which is a different result: the
+     * route is good as far as it goes, and a later forecast can carry it on.
+     */
+    forecastEndsMs?: number;
     /** Frontier pruning resolution: one survivor per bearing bin. Default 2°. */
     sectorWidthDeg?: number;
     /**

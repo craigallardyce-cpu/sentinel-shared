@@ -152,6 +152,12 @@ export function seaStateFactor(heightM, waveAngleDeg, periodS = null, options = 
     const loss = (coefficient * heightM * heightM * angleFactor * periodFactor) / referenceLengthM;
     return 1 - Math.min(maxLossFraction, Math.max(0, loss));
 }
+/** The three fields a route that did not run off the end of its forecast carries. */
+const WITHIN_FORECAST = {
+    forecastEnded: false,
+    forecastEndsAt: null,
+    shortOfDestinationNm: null
+};
 /**
  * What counts as wind over tide.
  *
@@ -489,7 +495,7 @@ function worstSeas(legs) {
  * useful about the passage, and `reachedDestination` reports which happened.
  */
 export function routeIsochrone(options) {
-    const { start, destination, departure, polar, wind, stepMinutes = 60, headingResolutionDeg = 10, maxHours = 240, sectorWidthDeg = 2, maxOffCourseDeg = 110, manoeuvrePenaltyMinutes = 2, nightManoeuvre, obstacles, waves, maxWaveHeightM, seaState, motoring, currents, retainFronts = false, frontIntervalSteps = 1, propulsion = 'sail', fuel } = options;
+    const { start, destination, departure, polar, wind, stepMinutes = 60, headingResolutionDeg = 10, maxHours = 240, forecastEndsMs, sectorWidthDeg = 2, maxOffCourseDeg = 110, manoeuvrePenaltyMinutes = 2, nightManoeuvre, obstacles, waves, maxWaveHeightM, seaState, motoring, currents, retainFronts = false, frontIntervalSteps = 1, propulsion = 'sail', fuel } = options;
     const isMotorVessel = propulsion === 'power';
     /**
      * Hours the tank is good for, under power. Null when no tank was given,
@@ -605,7 +611,8 @@ export function routeIsochrone(options) {
                 usableFuelLitres: null,
                 ranOutOfFuel: false,
                 maxCurrentKts: null,
-                fronts: []
+                fronts: [],
+                ...WITHIN_FORECAST
             };
         }
     }
@@ -635,6 +642,7 @@ export function routeIsochrone(options) {
     let frontier = [root];
     let best = root;
     let bestRemaining = directDistanceNm;
+    let forecastEnded = false;
     for (let step = 0; step < maxSteps; step++) {
         const nextTime = departure + (step + 1) * stepMinutes * 60000;
         const candidates = [];
@@ -895,7 +903,8 @@ export function routeIsochrone(options) {
                     maxWaveHeightM: worstSeas(legs),
                     maxCurrentKts: worstCurrent(legs),
                     fronts,
-                    ...propulsionReport(legs, propulsion, motoring, fuel, false)
+                    ...propulsionReport(legs, propulsion, motoring, fuel, false),
+                    ...WITHIN_FORECAST
                 };
             }
             for (let heading = 0; heading < 360; heading += headingResolutionDeg) {
@@ -968,6 +977,21 @@ export function routeIsochrone(options) {
         }
         if (!candidates.length) {
             const where = step === 0 ? 'from the starting position' : 'from the last position reached';
+            // The forecast ran out under the whole frontier, which is not a calm and
+            // not a gap in the data: every position the search holds is at an hour
+            // past the last one forecast. Said on its own terms, because it is the
+            // one way of falling short that waiting for the next forecast fixes, and
+            // the route so far is a plan worth filing. Not at the first step, where
+            // there is no route so far and the departure sentence below is right.
+            if (step > 0 &&
+                Number.isFinite(forecastEndsMs) &&
+                frontier.length > 0 &&
+                frontier.every((n) => n.timeMs > forecastEndsMs)) {
+                forecastEnded = true;
+                warnings.push(`The wind forecast ends about ${Math.round(bestRemaining)} nm short of the destination, so ` +
+                    'this passage is planned as far as the forecast reaches. Later forecasts reach further.');
+                break;
+            }
             // Fuel first, and on its own, because it is the one cause here that no
             // other departure and no other forecast will fix. Every other reason a
             // route stops short is about the weather; this one is about the vessel.
@@ -1062,6 +1086,7 @@ export function routeIsochrone(options) {
         }
     }
     if (!ranOutOfFuel &&
+        !forecastEnded &&
         !warnings.some((w) => w.startsWith('The route stalled') || w.startsWith('No forecast wind'))) {
         warnings.push(`The destination was not reached within ${maxHours} hours; this is the best progress found.`);
     }
@@ -1084,6 +1109,13 @@ export function routeIsochrone(options) {
         maxWaveHeightM: worstSeas(legs),
         maxCurrentKts: worstCurrent(legs),
         fronts,
-        ...propulsionReport(legs, propulsion, motoring, fuel, ranOutOfFuel)
+        ...propulsionReport(legs, propulsion, motoring, fuel, ranOutOfFuel),
+        ...(forecastEnded
+            ? {
+                forecastEnded: true,
+                forecastEndsAt: new Date(forecastEndsMs).toISOString(),
+                shortOfDestinationNm: Math.round(bestRemaining)
+            }
+            : WITHIN_FORECAST)
     };
 }

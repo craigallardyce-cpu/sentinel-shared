@@ -470,7 +470,29 @@ export interface RouteResult {
    * simulated days is real memory and the passage planner has no use for it.
    */
   fronts: RouteFront[];
+  /**
+   * True where the search stopped because the wind forecast ended, short of
+   * the destination.
+   *
+   * Not a failure of the route. Every other way a passage falls short says
+   * something about the water or the vessel; this one says only that nobody
+   * knows the wind that far ahead yet. The legs are a plan as far as the
+   * forecast reaches, and can be filed and watched as one, then extended as
+   * newer forecasts reach further. Only set when `forecastEndsMs` was given.
+   */
+  forecastEnded: boolean;
+  /** When the forecast ended, as an ISO time, where `forecastEnded` is true. */
+  forecastEndsAt: string | null;
+  /** Great-circle distance still to go from the end of the route, where `forecastEnded` is true. */
+  shortOfDestinationNm: number | null;
 }
+
+/** The three fields a route that did not run off the end of its forecast carries. */
+const WITHIN_FORECAST = {
+  forecastEnded: false,
+  forecastEndsAt: null,
+  shortOfDestinationNm: null
+} as const;
 
 export interface RouteOptions {
   start: { lat: number; lon: number };
@@ -485,6 +507,16 @@ export interface RouteOptions {
   headingResolutionDeg?: number;
   /** Give up after this long. Default 240 (ten days). */
   maxHours?: number;
+  /**
+   * The last moment the wind forecast covers, epoch ms. See `forecastEndOf`.
+   *
+   * Without it, a search that runs off the end of the forecast cannot be told
+   * from one that stalled in a gap in the data, and both read as a calm: "no
+   * usable wind was forecast ahead". With it, a passage longer than the
+   * forecast stops with `forecastEnded` set, which is a different result: the
+   * route is good as far as it goes, and a later forecast can carry it on.
+   */
+  forecastEndsMs?: number;
   /** Frontier pruning resolution: one survivor per bearing bin. Default 2°. */
   sectorWidthDeg?: number;
   /**
@@ -1064,6 +1096,7 @@ export function routeIsochrone(options: RouteOptions): RouteResult {
     stepMinutes = 60,
     headingResolutionDeg = 10,
     maxHours = 240,
+    forecastEndsMs,
     sectorWidthDeg = 2,
     maxOffCourseDeg = 110,
     manoeuvrePenaltyMinutes = 2,
@@ -1200,7 +1233,8 @@ export function routeIsochrone(options: RouteOptions): RouteResult {
         usableFuelLitres: null,
         ranOutOfFuel: false,
         maxCurrentKts: null,
-        fronts: []
+        fronts: [],
+        ...WITHIN_FORECAST
       };
     }
   }
@@ -1232,6 +1266,7 @@ export function routeIsochrone(options: RouteOptions): RouteResult {
   let frontier: Node[] = [root];
   let best: Node = root;
   let bestRemaining = directDistanceNm;
+  let forecastEnded = false;
 
   for (let step = 0; step < maxSteps; step++) {
     const nextTime = departure + (step + 1) * stepMinutes * 60_000;
@@ -1513,7 +1548,8 @@ export function routeIsochrone(options: RouteOptions): RouteResult {
           maxWaveHeightM: worstSeas(legs),
           maxCurrentKts: worstCurrent(legs),
           fronts,
-          ...propulsionReport(legs, propulsion, motoring, fuel, false)
+          ...propulsionReport(legs, propulsion, motoring, fuel, false),
+          ...WITHIN_FORECAST
         };
       }
 
@@ -1580,6 +1616,25 @@ export function routeIsochrone(options: RouteOptions): RouteResult {
 
     if (!candidates.length) {
       const where = step === 0 ? 'from the starting position' : 'from the last position reached';
+      // The forecast ran out under the whole frontier, which is not a calm and
+      // not a gap in the data: every position the search holds is at an hour
+      // past the last one forecast. Said on its own terms, because it is the
+      // one way of falling short that waiting for the next forecast fixes, and
+      // the route so far is a plan worth filing. Not at the first step, where
+      // there is no route so far and the departure sentence below is right.
+      if (
+        step > 0 &&
+        Number.isFinite(forecastEndsMs) &&
+        frontier.length > 0 &&
+        frontier.every((n) => n.timeMs > (forecastEndsMs as number))
+      ) {
+        forecastEnded = true;
+        warnings.push(
+          `The wind forecast ends about ${Math.round(bestRemaining)} nm short of the destination, so ` +
+            'this passage is planned as far as the forecast reaches. Later forecasts reach further.'
+        );
+        break;
+      }
       // Fuel first, and on its own, because it is the one cause here that no
       // other departure and no other forecast will fix. Every other reason a
       // route stops short is about the weather; this one is about the vessel.
@@ -1693,6 +1748,7 @@ export function routeIsochrone(options: RouteOptions): RouteResult {
 
   if (
     !ranOutOfFuel &&
+    !forecastEnded &&
     !warnings.some((w) => w.startsWith('The route stalled') || w.startsWith('No forecast wind'))
   ) {
     warnings.push(
@@ -1719,6 +1775,13 @@ export function routeIsochrone(options: RouteOptions): RouteResult {
     maxWaveHeightM: worstSeas(legs),
     maxCurrentKts: worstCurrent(legs),
     fronts,
-    ...propulsionReport(legs, propulsion, motoring, fuel, ranOutOfFuel)
+    ...propulsionReport(legs, propulsion, motoring, fuel, ranOutOfFuel),
+    ...(forecastEnded
+      ? {
+          forecastEnded: true,
+          forecastEndsAt: new Date(forecastEndsMs as number).toISOString(),
+          shortOfDestinationNm: Math.round(bestRemaining)
+        }
+      : WITHIN_FORECAST)
   };
 }

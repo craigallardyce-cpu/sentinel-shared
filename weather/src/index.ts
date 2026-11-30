@@ -70,6 +70,7 @@ export type { ObstacleField, ObstacleZone, ObstacleRing } from './obstacles.js';
 export {
   fetchWindField,
   createWindSampler,
+  forecastEndOf,
   boundsForPassage,
   wrapLon,
   lonInGrid,
