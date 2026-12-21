@@ -2,6 +2,7 @@ export { isInsideNwsCoverage, formatPosition, getOpenMeteoForecast, clearForecas
 export { parseNwsTime, nwsPeriodTimes, nwsPeriodIsCurrent, MPH_TO_KNOTS, windUnit, toKnots, parseNwsWindSpeed, parseNwsWind } from './nws.js';
 export { boatSpeed, foldTwa, bestVmg, parsePolarFile, GENERIC_POLARS } from './polars.js';
 export { routeIsochrone, distanceNm, bearingDeg, destinationPoint, angleBetween, seaStateFactor } from './routing.js';
+export { followRoute, boundsForRoute } from './followRoute.js';
 export { powerPolar, powerSeaState, powerRangeFrom, isUsablePowerProfile } from './powerPerformance.js';
 export { compareSecondOpinion } from './secondOpinion.js';
 export { createObstacleField, userZone, landZones } from './obstacles.js';
