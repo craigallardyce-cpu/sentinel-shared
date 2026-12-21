@@ -6,13 +6,15 @@ import { motion, AnimatePresence } from 'motion/react';
 import ForecastTimeline from './ForecastTimeline';
 import { formatSyncDateTime } from './weatherUtils';
 import { nwsSentenceCase } from './nwsText';
-import { parseNwsTime } from '@sentinel/weather';
+import { formatWhen, sortWarnings } from './WarningsBanner';
 export default function AlertsPanel({ weatherData, lastSync, tempUnit, showBulletinButton = true, hasWarningCoverage = true, alertsChecked = true, theme }) {
     const [showBulletin, setShowBulletin] = useState(false);
     const [selectedAlertIndex, setSelectedAlertIndex] = useState(0);
     if (!weatherData)
         return null;
-    const hasAlerts = weatherData.alerts && weatherData.alerts.length > 0;
+    /* The banner's order, so the panel and the bulletin open on the same warning. */
+    const alerts = sortWarnings(weatherData.alerts ?? []);
+    const hasAlerts = alerts.length > 0;
     /*
       Four states, not two. "No warnings", "no warning source" and "the check
       failed" are one empty array in the data and must never be one thing on
@@ -36,8 +38,8 @@ export default function AlertsPanel({ weatherData, lastSync, tempUnit, showBulle
       and mono only for times and numbers, nothing under 13px, radius 8 for a
       control and 16 for a surface, no glows or coloured shadows, and nothing
       pulses (only alarms do, and an NWS warning is a warning, not this app's
-      alarm). Facts are never cut with an ellipsis: an alert's name and the report
-      area wrap instead.
+      alarm). Facts are never cut with an ellipsis: an alert's name and the place
+      wrap instead, and every warning in force is listed.
   
       Two lines of copy went with the restyle because they asserted checks
       nothing performs: "Sync Integrity: Pass" under the bulletin title, and
@@ -61,14 +63,12 @@ export default function AlertsPanel({ weatherData, lastSync, tempUnit, showBulle
     const borderDividerClassThick = theme?.borderDividerClass || 'border-border-color/30';
     const bulletinBtnClass = theme?.bulletinBtnClass || 'text-cyan hover:text-cyan/80 bg-bg-card border border-border-color hover:border-text-muted';
     const bulletinOverlayBgClass = theme?.bulletinOverlayBgClass || 'bg-bg-app';
-    const zonePanelClass = theme?.zonePanelClass || 'bg-bg-card border-border-color/30';
-    const zoneChipClass = theme?.zoneChipClass || 'text-cyan bg-cyan/10 border-cyan/20';
     const BADGE = 'inline-flex items-center gap-1 h-6 px-2 rounded-full border text-label whitespace-nowrap';
     const SECTION_TITLE = `text-headline-md ${textColorPrimary}`;
-    const selected = hasAlerts ? weatherData.alerts[selectedAlertIndex] : undefined;
+    const selected = alerts[selectedAlertIndex];
     /* A time NWS (or an app) sent, or null when it is absent or malformed, so a
        bad timestamp drops the line instead of printing "Invalid Date". */
-    const when = (iso) => parseNwsTime(iso)?.toLocaleString() ?? null;
+    const when = (iso) => formatWhen(iso, true);
     /* An end that is not given means two different things. NWS leaving `ends`
        empty is NWS saying "until further notice". An advisory the app inferred
        from the forecast has an end too; the app just does not know it. */
@@ -82,7 +82,7 @@ export default function AlertsPanel({ weatherData, lastSync, tempUnit, showBulle
     /* The place and zone this panel already shows, so NWS capitals text names
        them as written ("Block Island Sound", not "block island sound"). */
     const placeNames = [weatherData.locName, weatherData.marineZone];
-    return (_jsxs(_Fragment, { children: [_jsxs("div", { className: `${alertsCardClass} ${hasAlerts ? alertsCardAlertsActive : noAnswer ? alertsCardNoCoverage : alertsCardAlertsClear}`, children: [_jsxs("div", { className: `flex flex-col gap-1.5 border-b pb-2 ${borderDividerClass}`, children: [_jsxs("div", { className: "flex items-center justify-between gap-2", children: [_jsx("span", { className: `text-label ${textColorMuted}`, children: "Marine warnings" }), _jsx("div", { className: "flex items-center gap-1.5", children: hasAlerts ? (_jsxs("span", { className: `${BADGE} ${badgeActiveAlerts}`, children: [_jsx(ShieldAlert, { size: 16, strokeWidth: 1.75, "aria-hidden": true, className: textColorRed }), _jsxs("span", { children: [weatherData.alerts.length, " active"] })] })) : alertsUnchecked ? (_jsx("span", { className: `${BADGE} ${badgeNoCoverage}`, children: "Not checked" })) : noCoverage ? (_jsx("span", { className: `${BADGE} ${badgeNoCoverage}`, children: "No coverage" })) : (_jsx("span", { className: `${BADGE} ${badgeClearAlerts}`, children: "Clear" })) })] }), _jsxs("div", { className: "flex items-baseline justify-between gap-3", children: [_jsx("span", { className: `text-label shrink-0 ${textColorMuted}`, children: "Report area" }), _jsx("span", { className: `text-body-sm font-semibold text-right min-w-0 break-words ${textColorCyan}`, children: weatherData.locName || 'Coastal area' })] })] }), _jsx("div", { className: `text-body-sm text-left ${hasAlerts ? textColorRed : textColorMuted}`, children: hasAlerts ? (_jsxs("ul", { className: "space-y-1", children: [weatherData.alerts.slice(0, 2).map((alert, i) => (_jsxs("li", { className: `flex items-start gap-1.5 ${textColorRed}`, children: [_jsx("span", { className: "shrink-0", "aria-hidden": true, children: "\u2022" }), _jsx("span", { className: "min-w-0 break-words", children: alert.event })] }, i))), weatherData.alerts.length > 2 && (_jsxs("li", { className: textColorMuted, children: [_jsxs("span", { className: "font-mono", children: ["+", weatherData.alerts.length - 2] }), " more warnings active"] }))] })) : alertsUnchecked ? (
+    return (_jsxs(_Fragment, { children: [_jsxs("div", { className: `${alertsCardClass} ${hasAlerts ? alertsCardAlertsActive : noAnswer ? alertsCardNoCoverage : alertsCardAlertsClear}`, children: [_jsx("div", { className: `flex flex-col gap-1.5 border-b pb-2 ${borderDividerClass}`, children: _jsxs("div", { className: "flex items-center justify-between gap-2", children: [_jsx("span", { className: `text-label ${textColorMuted}`, children: "Marine warnings" }), _jsx("div", { className: "flex items-center gap-1.5", children: hasAlerts ? (_jsxs("span", { className: `${BADGE} ${badgeActiveAlerts}`, children: [_jsx(ShieldAlert, { size: 16, strokeWidth: 1.75, "aria-hidden": true, className: textColorRed }), _jsxs("span", { children: [alerts.length, " active"] })] })) : alertsUnchecked ? (_jsx("span", { className: `${BADGE} ${badgeNoCoverage}`, children: "Not checked" })) : noCoverage ? (_jsx("span", { className: `${BADGE} ${badgeNoCoverage}`, children: "No coverage" })) : (_jsx("span", { className: `${BADGE} ${badgeClearAlerts}`, children: "Clear" })) })] }) }), _jsx("div", { className: `text-body-sm text-left ${hasAlerts ? textColorRed : textColorMuted}`, children: hasAlerts ? (_jsx("ul", { className: "space-y-1", children: alerts.map((alert, i) => (_jsxs("li", { className: `flex items-start gap-1.5 ${textColorRed}`, children: [_jsx("span", { className: "shrink-0", "aria-hidden": true, children: "\u2022" }), _jsx("span", { className: "min-w-0 break-words", children: alert.event })] }, i))) })) : alertsUnchecked ? (
                         /* Deliberately not the no-coverage wording below: that says NWS does not
                            cover this position, which here would be untrue. The check was made and
                            it failed, and the panel says only that. */
@@ -91,7 +91,7 @@ export default function AlertsPanel({ weatherData, lastSync, tempUnit, showBulle
                        shell, so nothing else is keeping its header clear of the OS
                        window-controls cluster. Without it the close button below sits
                        under that cluster on desktop and only half of it is pressable. */
-                    className: `fixed inset-0 z-[9999] flex flex-col overflow-hidden sentinel-titlebar-safe ${bulletinOverlayBgClass} ${textColorPrimary}`, children: [_jsxs("header", { className: `px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-3 shrink-0 select-none ${borderDividerClassThick}`, children: [_jsxs("div", { className: "flex items-center gap-3 min-w-0", children: [_jsx(Waves, { className: `shrink-0 ${hasAlerts ? textColorRed : textColorCyan}`, size: 20, strokeWidth: 1.75, "aria-hidden": true }), _jsxs("div", { className: "flex flex-col text-left min-w-0", children: [_jsx("h2", { className: "text-headline-md", children: "Weather bulletin" }), _jsx("span", { className: `text-body-sm break-words ${textColorMuted}`, children: [weatherData.locName, weatherData.source].filter(Boolean).join(' · ') })] })] }), _jsx("button", { type: "button", onClick: () => setShowBulletin(false), "aria-label": "Close bulletin", title: "Close", className: `h-12 w-12 shrink-0 flex items-center justify-center rounded-md cursor-pointer transition-colors duration-[var(--motion-state)] ease-[var(--motion-ease)] ${bulletinBtnClass}`, children: _jsx(X, { size: 20, strokeWidth: 1.75, "aria-hidden": true }) })] }), _jsx("main", { className: "flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 custom-scrollbar", children: _jsxs("div", { className: "flex flex-col gap-12 w-full max-w-5xl mx-auto", children: [weatherData.locName && weatherData.marineZone && (_jsxs("section", { className: `p-4 sm:p-6 rounded-xl border text-left ${zonePanelClass}`, children: [_jsx("span", { className: `block text-label ${textColorMuted}`, children: "Reporting area centre" }), _jsx("h3", { className: "mt-1 text-headline-lg break-words", children: weatherData.locName }), _jsxs("div", { className: "flex items-center gap-3 mt-3 flex-wrap", children: [_jsxs("span", { className: `inline-flex items-center h-6 px-2 rounded-full border text-label whitespace-nowrap ${zoneChipClass}`, children: ["Zone\u00A0", _jsx("span", { className: "font-mono font-medium", children: weatherData.marineZone })] }), _jsx("span", { className: `text-body-sm ${textColorMuted}`, children: weatherData.source })] })] })), _jsxs("section", { className: "flex flex-col gap-4", children: [_jsx("h3", { className: SECTION_TITLE, children: "Active marine hazards" }), hasAlerts ? (_jsxs("div", { className: "grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-stretch", children: [_jsx("div", { className: "md:col-span-4 flex flex-col gap-2", children: weatherData.alerts.map((alert, i) => (
+                    className: `fixed inset-0 z-[9999] flex flex-col overflow-hidden sentinel-titlebar-safe ${bulletinOverlayBgClass} ${textColorPrimary}`, children: [_jsxs("header", { className: `px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-3 shrink-0 select-none ${borderDividerClassThick}`, children: [_jsxs("div", { className: "flex items-center gap-3 min-w-0", children: [_jsx(Waves, { className: `shrink-0 ${hasAlerts ? textColorRed : textColorCyan}`, size: 20, strokeWidth: 1.75, "aria-hidden": true }), _jsxs("div", { className: "flex flex-col text-left min-w-0", children: [_jsx("h2", { className: "text-headline-md", children: "Weather bulletin" }), _jsx("span", { className: `text-body-sm break-words ${textColorMuted}`, children: [weatherData.locName, weatherData.marineZone && `Zone ${weatherData.marineZone}`, weatherData.source].filter(Boolean).join(' · ') })] })] }), _jsx("button", { type: "button", onClick: () => setShowBulletin(false), "aria-label": "Close bulletin", title: "Close", className: `h-12 w-12 shrink-0 flex items-center justify-center rounded-md cursor-pointer transition-colors duration-[var(--motion-state)] ease-[var(--motion-ease)] ${bulletinBtnClass}`, children: _jsx(X, { size: 20, strokeWidth: 1.75, "aria-hidden": true }) })] }), _jsx("main", { className: "flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 custom-scrollbar", children: _jsxs("div", { className: "flex flex-col gap-12 w-full max-w-5xl mx-auto", children: [_jsxs("section", { className: "flex flex-col gap-4", children: [_jsx("h3", { className: SECTION_TITLE, children: "Active marine hazards" }), hasAlerts ? (_jsxs("div", { className: "grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-stretch", children: [_jsx("div", { className: "md:col-span-4 flex flex-col gap-2", children: alerts.map((alert, i) => (
                                                         /* Selection is a stroke and the accent word, not a
                                                            red fill: a red-filled button reads as "acknowledge
                                                            the alarm", which is Button's alarm variant's job. */

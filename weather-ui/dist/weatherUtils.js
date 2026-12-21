@@ -60,7 +60,7 @@ export function formatSyncDateTime(timestamp) {
     if (!timestamp)
         return 'Awaiting sync';
     const date = new Date(timestamp);
-    const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const sameDay = new Date().toDateString() === date.toDateString();
     if (sameDay)
         return time;

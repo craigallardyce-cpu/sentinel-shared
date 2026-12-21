@@ -32,10 +32,13 @@ describe('AlertsPanel bulletin times', () => {
     expect(screen.getByText('Until further notice')).toBeInTheDocument();
   });
 
-  it('prints a valid end', () => {
+  it('prints a valid end, on the 24-hour clock', () => {
     const ends = '2026-10-31T22:00:00Z';
     openBulletin({ event: 'Gale Warning', headline: 'x', senderName: 'NWS Boston/Norton MA', ends });
-    expect(screen.getByText(new Date(ends).toLocaleString())).toBeInTheDocument();
+    const shown = screen.getByText('Effective until').nextElementSibling!.textContent!;
+    const d = new Date(ends);
+    expect(shown).toContain(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+    expect(shown).not.toMatch(/[AP]M/i);
   });
 
   it('keeps "Until further notice" for an NWS alert that gives no end', () => {
@@ -54,5 +57,30 @@ describe('AlertsPanel bulletin times', () => {
     expect(screen.queryByText('Until further notice')).toBeNull();
     expect(screen.queryByText(/Moderate|Immediate/)).toBeNull();
     expect(screen.getAllByText(/Not given/).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('AlertsPanel warnings list', () => {
+  const alerts: WeatherAlert[] = [
+    { event: 'Flood Watch', headline: 'flood', severity: 'Severe' },
+    { event: 'Heat Advisory', headline: 'heat', severity: 'Moderate' },
+    { event: 'Gale Warning', headline: 'gale', severity: 'Moderate' },
+  ];
+  const data: WeatherData = { ...withAlert(alerts[0]), marineZone: 'ANZ236', alerts };
+
+  it('lists every warning in force, marine first, and never counts the rest', () => {
+    const { container } = render(<AlertsPanel weatherData={data} lastSync={Date.now()} tempUnit="F" />);
+    expect(Array.from(container.querySelectorAll('li')).map((li) => li.textContent)).toEqual([
+      '•Gale Warning', '•Flood Watch', '•Heat Advisory',
+    ]);
+    expect(screen.queryByText(/more warnings/)).toBeNull();
+  });
+
+  it('opens the bulletin on the first of them, and names the area once', () => {
+    render(<AlertsPanel weatherData={data} lastSync={Date.now()} tempUnit="F" />);
+    fireEvent.click(screen.getByText('Bulletin'));
+    expect(screen.getByRole('heading', { level: 4 }).textContent).toBe('Gale Warning');
+    expect(screen.getAllByText(/Block Island Sound/)).toHaveLength(1);
+    expect(screen.getByText('Block Island Sound · Zone ANZ236 · NWS')).toBeInTheDocument();
   });
 });

@@ -30,7 +30,8 @@ export function labelFrames(frames, nowMs) {
     return frames.map((frame, index) => {
         const timeStr = new Date(frame.time * 1000).toLocaleTimeString([], {
             hour: '2-digit',
-            minute: '2-digit'
+            minute: '2-digit',
+            hourCycle: 'h23'
         });
         const minutesAgo = Math.round((nowMs - frame.time * 1000) / (60 * 1000));
         const isNewest = index === frames.length - 1;

@@ -121,6 +121,30 @@ describe('severity', () => {
     ]);
   });
 
+  it('puts marine hazards ahead of land watches, whatever severity NWS gave them', () => {
+    const flood = { event: 'Flood Watch', severity: 'Severe' };
+    const winter = { event: 'Winter Storm Watch', severity: 'Severe' };
+    const heat = { event: 'Heat Advisory', severity: 'Moderate' };
+    expect(sortWarnings([flood, winter, heat, SCA, GALE]).map((w) => w.event)).toEqual([
+      'Gale Warning',
+      'Small Craft Advisory',
+      'Flood Watch',
+      'Winter Storm Watch',
+      'Heat Advisory',
+    ]);
+  });
+
+  it('keeps an immediate danger first even when it is not a marine product', () => {
+    const tornado = { event: 'Tornado Warning', severity: 'Extreme' };
+    const flash = { event: 'Flash Flood Warning', severity: 'Severe' };
+    expect(sortWarnings([SCA, GALE, flash, tornado]).map((w) => w.event)).toEqual([
+      'Tornado Warning',
+      'Flash Flood Warning',
+      'Gale Warning',
+      'Small Craft Advisory',
+    ]);
+  });
+
   it('shows the most severe warning in the band, whatever order it arrived in', () => {
     render(<WarningsBanner warnings={[SCA, STORM]} />);
     const band = screen.getByRole('button');
