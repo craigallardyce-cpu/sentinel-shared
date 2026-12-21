@@ -93,7 +93,7 @@ export function ScopeBadge({ source, hideWhenUnset = false, className }: ScopeBa
 }
 
 /**
- * "Clear override" — offered only where clearing would actually reveal something.
+ * "Use default" — offered only where clearing would actually reveal something.
  *
  * A device value with nothing broader behind it is not an override, it is the
  * only answer there is, and a button promising to fall back to a value that does
@@ -120,7 +120,7 @@ export function ClearOverride({ fallsBackTo, onClear, disabled, className }: Cle
         className
       )}
     >
-      Clear override
+      Use default
     </button>
   );
 }

@@ -198,7 +198,7 @@ describe('clearing an override', () => {
     expect(settings.resolve('nmea.gateway.host')).toEqual({ value: '10.10.10.1', source: 'vessel' });
   });
 
-  it('reports which layers actually hold a value, for the Clear override affordance', () => {
+  it('reports which layers actually hold a value, for the ClearOverride button', () => {
     const settings = createSettingsStore({
       registry,
       stores: [

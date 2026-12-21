@@ -121,6 +121,10 @@ export default function ForecastTimeline({
   const borderDividerClass = theme?.borderDividerClass || 'border-border-color/20';
 
   if (mode === 'bulletin') {
+    // A field no period fills is left out. A marine zone forecast has neither, so
+    // every card said "Not given" twice, once above prose that mentioned rain.
+    const hasTemperature = periods.some((p) => p.tempRange);
+    const hasPrecipitation = periods.some((p) => p.precipChance);
     return (
       <div className="flex flex-col gap-4 w-full" data-slot="forecast-bulletin">
         {periods.map((period, i) => (
@@ -138,13 +142,12 @@ export default function ForecastTimeline({
 
             <dl className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-4">
               <Field label="Max wind" value={windUnitKt(period.windRange)} note="incl. gusts" mutedClass={textMutedClass} primaryClass={textPrimaryClass} />
-              {/* A value the forecast did not give says so. A marine zone
-                  forecast carries no temperature or precipitation, and "None"
-                  read as a forecast of no rain; "Variable" is a wind, not a
-                  missing direction. */}
+              {/* A value missing from this period alone says so: "None" read as
+                  a forecast of no rain; "Variable" is a wind, not a missing
+                  direction. */}
               <Field label="Direction" value={period.windDirection || NOT_GIVEN} mutedClass={textMutedClass} primaryClass={textPrimaryClass} />
-              <Field label="Temperature" value={formatTempRangeString(period.tempRange, tempUnit)} mutedClass={textMutedClass} primaryClass={textPrimaryClass} />
-              <Field label="Precipitation" value={period.precipChance || NOT_GIVEN} mutedClass={textMutedClass} primaryClass={textPrimaryClass} />
+              {hasTemperature && <Field label="Temperature" value={formatTempRangeString(period.tempRange, tempUnit)} mutedClass={textMutedClass} primaryClass={textPrimaryClass} />}
+              {hasPrecipitation && <Field label="Precipitation" value={period.precipChance || NOT_GIVEN} mutedClass={textMutedClass} primaryClass={textPrimaryClass} />}
             </dl>
 
             {period.reason && (

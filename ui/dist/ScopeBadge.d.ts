@@ -42,7 +42,7 @@ export interface ScopeBadgeProps {
 }
 export declare function ScopeBadge({ source, hideWhenUnset, className }: ScopeBadgeProps): React.JSX.Element | null;
 /**
- * "Clear override" — offered only where clearing would actually reveal something.
+ * "Use default" — offered only where clearing would actually reveal something.
  *
  * A device value with nothing broader behind it is not an override, it is the
  * only answer there is, and a button promising to fall back to a value that does

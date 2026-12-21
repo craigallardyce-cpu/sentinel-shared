@@ -91,7 +91,7 @@ function createDeviceStore(storage, options) {
             /*
               Clearing removes the legacy names too.
       
-              Without this, "Clear override" would appear to do nothing for any setting
+              Without this, "Use default" would appear to do nothing for any setting
               that still had a pre-registry value: the namespaced key would go, the
               fallback would find the old one, and the override would come straight
               back. The value the person is looking at is the one being cleared,

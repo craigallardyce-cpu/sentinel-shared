@@ -81,7 +81,7 @@ export function SettingsRow({
   description?: React.ReactNode;
   /** Which layer answered. Omit where provenance is not knowable or not useful. */
   source?: SettingSource;
-  /** Usually a Clear override button. */
+  /** Usually a "Use default" button (ClearOverride). */
   action?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
