@@ -107,12 +107,22 @@ describe('ForecastTimeline: unit and names', () => {
 describe('ForecastTimeline with a marine zone forecast, which gives no temperature or precipitation', () => {
   const ZONE: ForecastPeriod[] = [{ periodName: 'Tonight', windRange: '15 kts', reason: 'NW WINDS 10 TO 15 KT.' }];
 
+  it('keeps a field that some period fills, and says "Not given" where one does not', () => {
+    const mixed = [PERIODS[0], { periodName: 'Tonight', windRange: '12 kts', windDirection: 'NE' }];
+    render(<ForecastTimeline periods={mixed} tempUnit="F" mode="bulletin" />);
+    expect(screen.getAllByText('Temperature')).toHaveLength(2);
+    expect(screen.getAllByText('Not given')).toHaveLength(2);
+  });
+
   it('says "Not given" in the bulletin, never "None", "N/A" or "Variable"', () => {
     render(<ForecastTimeline periods={ZONE} tempUnit="F" mode="bulletin" />);
     expect(screen.queryByText('None')).toBeNull();
     expect(screen.queryByText('N/A')).toBeNull();
     expect(screen.queryByText('Variable')).toBeNull();
-    expect(screen.getAllByText('Not given')).toHaveLength(3);
+    expect(screen.getAllByText('Not given')).toHaveLength(1);
+    // No period has either, so neither is on the card at all.
+    expect(screen.queryByText('Temperature')).toBeNull();
+    expect(screen.queryByText('Precipitation')).toBeNull();
   });
 
   it('leaves the temperature out of the sidebar row when only precipitation is known', () => {
