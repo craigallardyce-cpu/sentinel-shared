@@ -274,11 +274,36 @@ export function warningLevel(w: BannerWarning): WarningLevel {
   return 'alarm';
 }
 
-/** Most severe first: alarm before warning, then NWS severity, then the host's order. */
+/* What a boat is warned about: wind, sea state and visibility on the water. Land
+   products share the feed ("Winter Storm Watch", "Wind Chill Advisory"). */
+const MARINE_EVENT =
+  /\b(gale|storm|hurricane|typhoon|tropical|small craft|marine|seas?|surf|rip currents?|waterspout|tornado|thunderstorm|squall|tsunami|coastal flood|lakeshore flood|storm surge|low water|dense fog|dense smoke|freezing spray|rough bar|brisk|wind)\b/i;
+const LAND_EVENT = /\b(winter storm|ice storm|snow|dust|wind chill|fire)\b/i;
+
+/**
+ * Whether a warning belongs ahead of the rest on a boat: a marine hazard, or
+ * anything NWS grades Extreme or issues as a Severe Warning, which is a danger
+ * wherever it is. A land flood watch graded Severe is neither, and it used to
+ * stand in the band while a small craft advisory waited behind "+1 more".
+ */
+function leadsOnABoat(w: BannerWarning): boolean {
+  const event = w.event || '';
+  const sev = (w.severity || '').toLowerCase();
+  if (sev === 'extreme' || (sev === 'severe' && /\bwarning\b/i.test(event))) return true;
+  return MARINE_EVENT.test(event) && !LAND_EVENT.test(event);
+}
+
+/**
+ * Marine hazards and immediate dangers first, then alarm before warning, then
+ * NWS severity, then the host's order.
+ */
 export function sortWarnings<T extends BannerWarning>(warnings: readonly T[]): T[] {
   return warnings
     .map((w, i) => ({ w, i }))
     .sort((a, b) => {
+      const ma = leadsOnABoat(a.w) ? 1 : 0;
+      const mb = leadsOnABoat(b.w) ? 1 : 0;
+      if (ma !== mb) return mb - ma;
       const la = warningLevel(a.w) === 'alarm' ? 1 : 0;
       const lb = warningLevel(b.w) === 'alarm' ? 1 : 0;
       if (la !== lb) return lb - la;
@@ -316,12 +341,13 @@ export function formatCheckAge(checkedAt: number | null | undefined, now: number
   return `${Math.floor(hours / 24)} days ago`;
 }
 
-function formatWhen(iso: string | null | undefined, withDate: boolean): string | null {
+/** When a warning starts or ends, on the 24-hour clock the rest of the fleet uses. */
+export function formatWhen(iso: string | null | undefined, withDate: boolean): string | null {
   const d = parseNwsTime(iso);
   if (!d) return null;
   return d.toLocaleString(undefined, withDate
-    ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }
-    : { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+    : { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 const NOTICE_TEXT: Record<WarningsNotice, string> = {

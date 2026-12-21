@@ -337,7 +337,9 @@ export function SettingsShell({
 
   /* Save and apply is the primary action, on the right. Anything else the app
      puts in the footer sits on the left, away from it. */
-  const footerContent = onSave ? (
+  /* About has nothing to save, and a full-width primary button under it says
+     otherwise. */
+  const footerContent = onSave && tabs && activeId === '__about' ? undefined : onSave ? (
     <>
       {footer && <div className="mr-auto flex flex-wrap items-center gap-2">{footer}</div>}
       <Button variant="primary" onClick={onSave} loading={saving} disabled={saveDisabled}>
@@ -362,7 +364,10 @@ export function SettingsShell({
             onChange={setActiveTab}
             aria-label="Settings sections"
             idPrefix="settings"
-            className="px-4"
+            /* On a phone, tighter sides and no gaps: with five tabs at the usual
+               16px, About sat wholly off the right edge with nothing to say the
+               strip scrolled. */
+            className="px-4 max-sm:px-2 max-sm:[&_[role=tablist]]:gap-0 max-sm:[&_[role=tab]]:px-2"
           />
         }
       >

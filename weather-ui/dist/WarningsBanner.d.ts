@@ -140,7 +140,10 @@ export declare function localStorageCollapseStore(key: string, storage?: Collaps
  * their risk level (Severe/Extreme high, Moderate moderate).
  */
 export declare function warningLevel(w: BannerWarning): WarningLevel;
-/** Most severe first: alarm before warning, then NWS severity, then the host's order. */
+/**
+ * Marine hazards and immediate dangers first, then alarm before warning, then
+ * NWS severity, then the host's order.
+ */
 export declare function sortWarnings<T extends BannerWarning>(warnings: readonly T[]): T[];
 /**
  * "Gale Warning" -> "Gale warning". NWS event names arrive in title case; the
@@ -149,6 +152,8 @@ export declare function sortWarnings<T extends BannerWarning>(warnings: readonly
 export declare function sentenceCase(text: string): string;
 /** "just now", "12 min ago", "3 h ago", "2 days ago". Same wording as OceanSentinel's strip. */
 export declare function formatCheckAge(checkedAt: number | null | undefined, now?: number): string | null;
+/** When a warning starts or ends, on the 24-hour clock the rest of the fleet uses. */
+export declare function formatWhen(iso: string | null | undefined, withDate: boolean): string | null;
 /**
  * The CSS custom property a host sets, on the banner or any element around it,
  * to the most height the banner may take: the room between where it sits and

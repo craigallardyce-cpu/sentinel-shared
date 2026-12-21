@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import ForecastTimeline, { ForecastPeriod } from './ForecastTimeline';
 import { formatSyncDateTime } from './weatherUtils';
 import { nwsSentenceCase } from './nwsText';
-import { parseNwsTime } from '@sentinel/weather';
+import { formatWhen, sortWarnings } from './WarningsBanner';
 
 export interface WeatherAlert {
   event: string;
@@ -112,8 +112,6 @@ export interface AlertsPanelProps {
     borderDividerClass?: string;
     bulletinBtnClass?: string;
     bulletinOverlayBgClass?: string;
-    zonePanelClass?: string;
-    zoneChipClass?: string;
     timelineTheme?: any;
   };
 }
@@ -132,7 +130,9 @@ export default function AlertsPanel({
 
   if (!weatherData) return null;
 
-  const hasAlerts = weatherData.alerts && weatherData.alerts.length > 0;
+  /* The banner's order, so the panel and the bulletin open on the same warning. */
+  const alerts = sortWarnings(weatherData.alerts ?? []);
+  const hasAlerts = alerts.length > 0;
   /*
     Four states, not two. "No warnings", "no warning source" and "the check
     failed" are one empty array in the data and must never be one thing on
@@ -158,8 +158,8 @@ export default function AlertsPanel({
     and mono only for times and numbers, nothing under 13px, radius 8 for a
     control and 16 for a surface, no glows or coloured shadows, and nothing
     pulses (only alarms do, and an NWS warning is a warning, not this app's
-    alarm). Facts are never cut with an ellipsis: an alert's name and the report
-    area wrap instead.
+    alarm). Facts are never cut with an ellipsis: an alert's name and the place
+    wrap instead, and every warning in force is listed.
 
     Two lines of copy went with the restyle because they asserted checks
     nothing performs: "Sync Integrity: Pass" under the bulletin title, and
@@ -183,15 +183,13 @@ export default function AlertsPanel({
   const borderDividerClassThick = theme?.borderDividerClass || 'border-border-color/30';
   const bulletinBtnClass = theme?.bulletinBtnClass || 'text-cyan hover:text-cyan/80 bg-bg-card border border-border-color hover:border-text-muted';
   const bulletinOverlayBgClass = theme?.bulletinOverlayBgClass || 'bg-bg-app';
-  const zonePanelClass = theme?.zonePanelClass || 'bg-bg-card border-border-color/30';
-  const zoneChipClass = theme?.zoneChipClass || 'text-cyan bg-cyan/10 border-cyan/20';
 
   const BADGE = 'inline-flex items-center gap-1 h-6 px-2 rounded-full border text-label whitespace-nowrap';
   const SECTION_TITLE = `text-headline-md ${textColorPrimary}`;
-  const selected = hasAlerts ? weatherData.alerts![selectedAlertIndex] : undefined;
+  const selected = alerts[selectedAlertIndex];
   /* A time NWS (or an app) sent, or null when it is absent or malformed, so a
      bad timestamp drops the line instead of printing "Invalid Date". */
-  const when = (iso: string | undefined) => parseNwsTime(iso)?.toLocaleString() ?? null;
+  const when = (iso: string | undefined) => formatWhen(iso, true);
   /* An end that is not given means two different things. NWS leaving `ends`
      empty is NWS saying "until further notice". An advisory the app inferred
      from the forecast has an end too; the app just does not know it. */
@@ -216,7 +214,7 @@ export default function AlertsPanel({
               {hasAlerts ? (
                 <span className={`${BADGE} ${badgeActiveAlerts}`}>
                   <ShieldAlert size={16} strokeWidth={1.75} aria-hidden className={textColorRed} />
-                  <span>{weatherData.alerts!.length} active</span>
+                  <span>{alerts.length} active</span>
                 </span>
               ) : alertsUnchecked ? (
                 <span className={`${BADGE} ${badgeNoCoverage}`}>Not checked</span>
@@ -227,28 +225,17 @@ export default function AlertsPanel({
               )}
             </div>
           </div>
-          <div className="flex items-baseline justify-between gap-3">
-            <span className={`text-label shrink-0 ${textColorMuted}`}>Report area</span>
-            <span className={`text-body-sm font-semibold text-right min-w-0 break-words ${textColorCyan}`}>
-              {weatherData.locName || 'Coastal area'}
-            </span>
-          </div>
         </div>
 
         <div className={`text-body-sm text-left ${hasAlerts ? textColorRed : textColorMuted}`}>
           {hasAlerts ? (
             <ul className="space-y-1">
-              {weatherData.alerts!.slice(0, 2).map((alert, i) => (
+              {alerts.map((alert, i) => (
                 <li key={i} className={`flex items-start gap-1.5 ${textColorRed}`}>
                   <span className="shrink-0" aria-hidden>•</span>
                   <span className="min-w-0 break-words">{alert.event}</span>
                 </li>
               ))}
-              {weatherData.alerts!.length > 2 && (
-                <li className={textColorMuted}>
-                  <span className="font-mono">+{weatherData.alerts!.length - 2}</span> more warnings active
-                </li>
-              )}
             </ul>
           ) : alertsUnchecked ? (
             /* Deliberately not the no-coverage wording below: that says NWS does not
@@ -301,13 +288,16 @@ export default function AlertsPanel({
                  under that cluster on desktop and only half of it is pressable. */
               className={`fixed inset-0 z-[9999] flex flex-col overflow-hidden sentinel-titlebar-safe ${bulletinOverlayBgClass} ${textColorPrimary}`}
             >
+              {/* The area the bulletin covers is named once, here, and only from what
+                  the feed supplied: a guessed place or zone would tell a vessel its
+                  forecast came from somewhere it did not. */}
               <header className={`px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-3 shrink-0 select-none ${borderDividerClassThick}`}>
                 <div className="flex items-center gap-3 min-w-0">
                   <Waves className={`shrink-0 ${hasAlerts ? textColorRed : textColorCyan}`} size={20} strokeWidth={1.75} aria-hidden />
                   <div className="flex flex-col text-left min-w-0">
                     <h2 className="text-headline-md">Weather bulletin</h2>
                     <span className={`text-body-sm break-words ${textColorMuted}`}>
-                      {[weatherData.locName, weatherData.source].filter(Boolean).join(' · ')}
+                      {[weatherData.locName, weatherData.marineZone && `Zone ${weatherData.marineZone}`, weatherData.source].filter(Boolean).join(' · ')}
                     </span>
                   </div>
                 </div>
@@ -326,27 +316,6 @@ export default function AlertsPanel({
               <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-10 custom-scrollbar">
                 <div className="flex flex-col gap-12 w-full max-w-5xl mx-auto">
 
-                {/* Which area this bulletin actually covers.
-                    Rendered only when the feed supplied both the place and the zone. It has no
-                    defaults on purpose: the version this replaced in HarborSentinel fell back to
-                    "Rhode Island Sound" / "ANZ235" and printed a fixed NOAA regional office, so a
-                    vessel anywhere else was told, confidently, that its forecast came from southern
-                    New England. An absent header is the honest answer; a guessed one is not. The
-                    third line is `source`, which the feed does supply, rather than a coverage-area
-                    description nothing reports. */}
-                {weatherData.locName && weatherData.marineZone && (
-                  <section className={`p-4 sm:p-6 rounded-xl border text-left ${zonePanelClass}`}>
-                    <span className={`block text-label ${textColorMuted}`}>Reporting area centre</span>
-                    <h3 className="mt-1 text-headline-lg break-words">{weatherData.locName}</h3>
-                    <div className="flex items-center gap-3 mt-3 flex-wrap">
-                      <span className={`inline-flex items-center h-6 px-2 rounded-full border text-label whitespace-nowrap ${zoneChipClass}`}>
-                        Zone&nbsp;<span className="font-mono font-medium">{weatherData.marineZone}</span>
-                      </span>
-                      <span className={`text-body-sm ${textColorMuted}`}>{weatherData.source}</span>
-                    </div>
-                  </section>
-                )}
-
                 {/* ACTIVE NWS WARNINGS/ALERTS */}
                 <section className="flex flex-col gap-4">
                   <h3 className={SECTION_TITLE}>Active marine hazards</h3>
@@ -356,7 +325,7 @@ export default function AlertsPanel({
 
                       {/* Left: the alerts, one control each */}
                       <div className="md:col-span-4 flex flex-col gap-2">
-                        {weatherData.alerts!.map((alert, i) => (
+                        {alerts.map((alert, i) => (
                           /* Selection is a stroke and the accent word, not a
                              red fill: a red-filled button reads as "acknowledge
                              the alarm", which is Button's alarm variant's job. */

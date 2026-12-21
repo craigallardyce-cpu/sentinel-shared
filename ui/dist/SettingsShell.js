@@ -113,9 +113,15 @@ export function SettingsShell({ open, onClose, appName, appIcon, version, nightM
     }, [open, initialFocus]);
     /* Save and apply is the primary action, on the right. Anything else the app
        puts in the footer sits on the left, away from it. */
-    const footerContent = onSave ? (_jsxs(_Fragment, { children: [footer && _jsx("div", { className: "mr-auto flex flex-wrap items-center gap-2", children: footer }), _jsx(Button, { variant: "primary", onClick: onSave, loading: saving, disabled: saveDisabled, children: saveLabel })] })) : footer;
+    /* About has nothing to save, and a full-width primary button under it says
+       otherwise. */
+    const footerContent = onSave && tabs && activeId === '__about' ? undefined : onSave ? (_jsxs(_Fragment, { children: [footer && _jsx("div", { className: "mr-auto flex flex-wrap items-center gap-2", children: footer }), _jsx(Button, { variant: "primary", onClick: onSave, loading: saving, disabled: saveDisabled, children: saveLabel })] })) : footer;
     if (tabs) {
-        return (_jsx(Modal, { open: open, onClose: onClose, title: title, description: summary, size: size, footer: footerContent, subheader: _jsx(Tabs, { items: allTabs.map((t) => ({ id: t.id, label: t.label })), value: activeId, onChange: setActiveTab, "aria-label": "Settings sections", idPrefix: "settings", className: "px-4" }), children: allTabs.map((t) => (_jsx("div", { id: `settings-panel-${t.id}`, role: "tabpanel", "aria-labelledby": `settings-tab-${t.id}`, hidden: t.id !== activeId, children: t.content }, t.id))) }));
+        return (_jsx(Modal, { open: open, onClose: onClose, title: title, description: summary, size: size, footer: footerContent, subheader: _jsx(Tabs, { items: allTabs.map((t) => ({ id: t.id, label: t.label })), value: activeId, onChange: setActiveTab, "aria-label": "Settings sections", idPrefix: "settings", 
+                /* On a phone, tighter sides and no gaps: with five tabs at the usual
+                   16px, About sat wholly off the right edge with nothing to say the
+                   strip scrolled. */
+                className: "px-4 max-sm:px-2 max-sm:[&_[role=tablist]]:gap-0 max-sm:[&_[role=tab]]:px-2" }), children: allTabs.map((t) => (_jsx("div", { id: `settings-panel-${t.id}`, role: "tabpanel", "aria-labelledby": `settings-tab-${t.id}`, hidden: t.id !== activeId, children: t.content }, t.id))) }));
     }
     return (_jsxs(Modal, { open: open, onClose: onClose, title: title, description: summary, size: size, footer: footerContent, bodyClassName: "space-y-8", children: [displaySection, children, updatesSection, aboutSection] }));
 }

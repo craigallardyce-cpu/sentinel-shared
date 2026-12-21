@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { SettingsShell, SettingsSection, SettingsRow } from '../src/SettingsShell';
 
@@ -133,5 +133,24 @@ describe('SettingsRow under a wide control', () => {
     const label = row.firstElementChild as HTMLElement;
     expect(label.className).toContain('basis-48');
     expect(label.className).toContain('flex-1');
+  });
+});
+
+describe('SettingsShell Save and apply', () => {
+  const tabs = [{ id: 'alarms', label: 'Alarms', content: <p>alarm settings</p> }];
+
+  it('is drawn on the tabs that have something to save, and not on About', () => {
+    shell({ tabs, onSave: () => {} });
+    const save = () => screen.queryByRole('button', { name: 'Save and apply' });
+    expect(save()).not.toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'About' }));
+    expect(save()).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Alarms' }));
+    expect(save()).not.toBeNull();
+  });
+
+  it('stays in the untabbed layout, which shows every section at once', () => {
+    shell({ onSave: () => {} });
+    expect(screen.getByRole('button', { name: 'Save and apply' })).toBeInTheDocument();
   });
 });
