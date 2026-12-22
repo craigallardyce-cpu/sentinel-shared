@@ -215,6 +215,56 @@ describe('calculateTargetMetrics', () => {
   });
 });
 
+describe('speed and course a vessel does not report', () => {
+  const unavailable = () =>
+    parseAisSentence(buildType1Sentence({
+      mmsi: 367000001, lat: 41, lon: -71, sogKnots: 102.3, cogDeg: 360, headingDeg: 511
+    }));
+
+  it('are unknown, not zero', () => {
+    const result = unavailable()!;
+    expect(result.sog).toBeUndefined();
+    expect(result.cog).toBeUndefined();
+  });
+
+  it('show as dashes, and the vessel is measured where it reported', () => {
+    const { targetsList: [t] } = getUpdatedAisTargets(new Map([['367000001', unavailable()]]), 41, -71.1, 5, 90);
+    expect([t.sogText, t.cogText]).toEqual(['---', '---']);
+    expect(t.cpaVal).toBeCloseTo(0, 1);
+  });
+
+  it('a speed with no course moves it in no direction', () => {
+    const target = { mmsi: '1', lat: 41.1, lon: -71, sog: 10, lastSeen: Date.now(), lastPositionAt: Date.now() - 60000 };
+    const { targetsList: [t] } = getUpdatedAisTargets(new Map([['1', target]]), 41, -71);
+    expect(t.rangeVal).toBeCloseTo(6, 3);
+    expect(t.tcpa).toBe('---');
+  });
+});
+
+describe('a target between reports', () => {
+  const heading = (sog: number, ageMin: number) => new Map([['1', {
+    mmsi: '1', lat: 41.1, lon: -71, sog, cog: 180, lastSeen: Date.now(), lastPositionAt: Date.now() - ageMin * 60000
+  }]]);
+
+  it('is measured from where its course and speed put it now', () => {
+    // 6 NM north, coming south at 12 kn, last heard 10 minutes ago: 2 NM nearer.
+    const { targetsList: [t] } = getUpdatedAisTargets(heading(12, 10), 41, -71);
+    expect(t.rangeVal).toBeCloseTo(4, 2);
+    expect(t.tcpaVal).toBeCloseTo(20, 1);
+    expect(t.coords).toEqual([41.1, -71]);
+  });
+
+  it('is past once it has gone by, not still about to arrive', () => {
+    const { targetsList: [t] } = getUpdatedAisTargets(heading(45, 9), 41, -71);
+    expect(t.tcpa).toBe('PASSED');
+  });
+
+  it('stays put at anchor, where the speed is GPS noise', () => {
+    const { targetsList: [t] } = getUpdatedAisTargets(heading(0.4, 3), 41, -71);
+    expect(t.rangeVal).toBeCloseTo(6, 6);
+  });
+});
+
 describe('getUpdatedAisTargets', () => {
   it('invents no targets of its own', () => {
     // This used to inject three demo vessels at fixed offsets from own ship.

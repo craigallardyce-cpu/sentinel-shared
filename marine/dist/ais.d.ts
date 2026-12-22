@@ -9,7 +9,9 @@ export interface AisTargetData {
     type?: string;
     lat?: number;
     lon?: number;
+    /** Knots; undefined when the vessel reports it as not available. */
     sog?: number;
+    /** Degrees true; undefined when the vessel reports it as not available. */
     cog?: number;
     heading?: number;
     isOwnVessel?: boolean;
@@ -55,15 +57,14 @@ export interface TargetMetrics {
 export interface AisTargetEnriched extends AisTargetData, TargetMetrics {
     id: string;
     name: string;
-    sog: number;
-    cog: number;
     /** [lat, lon], convenient for Leaflet. */
     coords: [number, number];
-    /** SOG formatted for display, e.g. "5.2 kts". */
+    /** SOG formatted for display, e.g. "5.2 kts", or "---" when not reported. */
     sogText: string;
     /**
      * COG formatted for display, e.g. "045° T". True, not magnetic: AIS position
      * reports carry COG relative to true north and nothing here applies variation.
+     * "---" when not reported.
      */
     cogText: string;
 }
