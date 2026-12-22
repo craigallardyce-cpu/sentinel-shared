@@ -9,6 +9,8 @@ import {
   createNmeaLiveData,
   isFixFresh,
   FIX_MAX_AGE_MS,
+  isReadingFresh,
+  READING_MAX_AGE_MS,
   resolveTrueHeading,
   resolveDepth,
   createDepthState,
@@ -619,5 +621,26 @@ describe('wind speed reference', () => {
     handleNmeaSentence(withChecksum('IIMWV,024.5,R,019.7,N,A'), live);
     expect(live.w_speed).toBeCloseTo(19.7, 6);
     expect(live.w_speed_ref).toBe('apparent');
+  });
+});
+
+describe('reading age', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('says when depth and wind last arrived, and nothing else moves it', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const live = createNmeaLiveData();
+    expect(isReadingFresh(live.depth_at)).toBe(false);
+    handleNmeaSentence(withChecksum('SDDBT,32.8,f,10.0,M,5.5,F'), live);
+    handleNmeaSentence(withChecksum('IIMWV,024.5,R,019.7,N,A'), live);
+    expect([live.depth_at, live.w_speed_at]).toEqual([1_000_000, 1_000_000]);
+
+    vi.setSystemTime(1_000_000 + READING_MAX_AGE_MS);
+    handleNmeaSentence(withChecksum('GPRMC,120000,A,4128.000,N,07120.000,W,5.0,090.0,151126,,,A'), live);
+    expect(live.lastFixAt).toBe(1_000_000 + READING_MAX_AGE_MS);
+    expect(live.depth_at).toBe(1_000_000);
+    expect(isReadingFresh(live.depth_at)).toBe(true);
+    expect(isReadingFresh(live.depth_at, Date.now() + 1)).toBe(false);
   });
 });

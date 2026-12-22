@@ -25,6 +25,16 @@ export function isFixFresh(lastFixAt, now = Date.now(), maxAgeMs = FIX_MAX_AGE_M
         return false;
     return now - lastFixAt <= maxAgeMs;
 }
+/**
+ * How old an instrument reading (depth, wind) may be and still be judged, in
+ * milliseconds. Longer than a fix is given: a sounder or a wind sensor may
+ * report every few seconds, and must not flicker in and out.
+ */
+export const READING_MAX_AGE_MS = 30000;
+/** Whether a reading taken at `at` is still current. Never having had one is not. */
+export function isReadingFresh(at, now = Date.now()) {
+    return isFixFresh(at, now, READING_MAX_AGE_MS);
+}
 export function createNmeaLiveData() {
     return {
         lat: null,
@@ -37,6 +47,8 @@ export function createNmeaLiveData() {
         depth_state: createDepthState(),
         w_speed_ref: null,
         w_speed_true_at: null,
+        depth_at: null,
+        w_speed_at: null,
         mag_var: null,
         sentenceCount: 0,
         lastUpdate: 0,
@@ -662,6 +674,7 @@ export function handleNmeaSentence(sentence, liveData) {
         liveData.w_speed = parsed.tws;
         liveData.w_speed_ref = 'true';
         liveData.w_speed_true_at = now;
+        liveData.w_speed_at = now;
         updated = true;
     }
     else if (parsed.aws !== undefined) {
@@ -670,6 +683,7 @@ export function handleNmeaSentence(sentence, liveData) {
         if (!trueIsRecent) {
             liveData.w_speed = parsed.aws;
             liveData.w_speed_ref = 'apparent';
+            liveData.w_speed_at = now;
             updated = true;
         }
     }
@@ -694,6 +708,7 @@ export function handleNmeaSentence(sentence, liveData) {
     if (reading) {
         liveData.depth = reading.depthM * M_TO_FT;
         liveData.depth_datum = reading.datum;
+        liveData.depth_at = now;
         updated = true;
     }
     if (updated) {

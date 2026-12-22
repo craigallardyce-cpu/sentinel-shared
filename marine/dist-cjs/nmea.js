@@ -3,8 +3,9 @@
  * NMEA 0183 sentence parsing shared across the Mariner Sentinel fleet.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.WIND_TRUE_HOLD_MS = exports.DEPTH_DATUM_HOLD_MS = exports.FIX_MAX_AGE_MS = exports.ownVesselMmsi = exports.liveAisTargetsMap = void 0;
+exports.WIND_TRUE_HOLD_MS = exports.DEPTH_DATUM_HOLD_MS = exports.READING_MAX_AGE_MS = exports.FIX_MAX_AGE_MS = exports.ownVesselMmsi = exports.liveAisTargetsMap = void 0;
 exports.isFixFresh = isFixFresh;
+exports.isReadingFresh = isReadingFresh;
 exports.createNmeaLiveData = createNmeaLiveData;
 exports.validateNmeaChecksum = validateNmeaChecksum;
 exports.parseNmeaLatitude = parseNmeaLatitude;
@@ -41,6 +42,16 @@ function isFixFresh(lastFixAt, now = Date.now(), maxAgeMs = exports.FIX_MAX_AGE_
         return false;
     return now - lastFixAt <= maxAgeMs;
 }
+/**
+ * How old an instrument reading (depth, wind) may be and still be judged, in
+ * milliseconds. Longer than a fix is given: a sounder or a wind sensor may
+ * report every few seconds, and must not flicker in and out.
+ */
+exports.READING_MAX_AGE_MS = 30000;
+/** Whether a reading taken at `at` is still current. Never having had one is not. */
+function isReadingFresh(at, now = Date.now()) {
+    return isFixFresh(at, now, exports.READING_MAX_AGE_MS);
+}
 function createNmeaLiveData() {
     return {
         lat: null,
@@ -53,6 +64,8 @@ function createNmeaLiveData() {
         depth_state: createDepthState(),
         w_speed_ref: null,
         w_speed_true_at: null,
+        depth_at: null,
+        w_speed_at: null,
         mag_var: null,
         sentenceCount: 0,
         lastUpdate: 0,
@@ -678,6 +691,7 @@ function handleNmeaSentence(sentence, liveData) {
         liveData.w_speed = parsed.tws;
         liveData.w_speed_ref = 'true';
         liveData.w_speed_true_at = now;
+        liveData.w_speed_at = now;
         updated = true;
     }
     else if (parsed.aws !== undefined) {
@@ -686,6 +700,7 @@ function handleNmeaSentence(sentence, liveData) {
         if (!trueIsRecent) {
             liveData.w_speed = parsed.aws;
             liveData.w_speed_ref = 'apparent';
+            liveData.w_speed_at = now;
             updated = true;
         }
     }
@@ -710,6 +725,7 @@ function handleNmeaSentence(sentence, liveData) {
     if (reading) {
         liveData.depth = reading.depthM * M_TO_FT;
         liveData.depth_datum = reading.datum;
+        liveData.depth_at = now;
         updated = true;
     }
     if (updated) {

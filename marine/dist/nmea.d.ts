@@ -43,6 +43,14 @@ export interface NmeaLiveData {
     w_speed_ref?: 'true' | 'apparent' | null;
     /** When a true wind speed last arrived, as `Date.now()`. Bookkeeping. */
     w_speed_true_at?: number | null;
+    /**
+     * When `depth` was last written, as `Date.now()`; null until it has been.
+     * `depth` keeps its last value when the sounder stops, so anything that judges
+     * it asks `isReadingFresh(depth_at)` first.
+     */
+    depth_at?: number | null;
+    /** The same for `w_speed`. */
+    w_speed_at?: number | null;
     /** Magnetic variation in degrees, east positive, when RMC or HDG has given one. */
     mag_var?: number | null;
     sentenceCount: number;
@@ -76,6 +84,14 @@ export declare const FIX_MAX_AGE_MS = 10000;
  * caller cannot get a live answer out of a feed that has produced nothing.
  */
 export declare function isFixFresh(lastFixAt: number | null | undefined, now?: number, maxAgeMs?: number): boolean;
+/**
+ * How old an instrument reading (depth, wind) may be and still be judged, in
+ * milliseconds. Longer than a fix is given: a sounder or a wind sensor may
+ * report every few seconds, and must not flicker in and out.
+ */
+export declare const READING_MAX_AGE_MS = 30000;
+/** Whether a reading taken at `at` is still current. Never having had one is not. */
+export declare function isReadingFresh(at: number | null | undefined, now?: number): boolean;
 export declare function createNmeaLiveData(): NmeaLiveData;
 /** Validates NMEA sentence checksum (XOR of all chars between $/! and *). */
 export declare function validateNmeaChecksum(sentence: string): boolean;
