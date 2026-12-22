@@ -413,6 +413,50 @@ describe('attachWindowDiagnostics', () => {
     expect(events).not.toContain('crashed');
   });
 
+  describe('when the window process dies', () => {
+    let handlers;
+    let reload;
+    let destroyed;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      handlers = {};
+      reload = vi.fn();
+      destroyed = false;
+      attachWindowDiagnostics({
+        isDestroyed: () => destroyed,
+        webContents: { on: (event, fn) => { handlers[event] = fn; }, reload }
+      });
+    });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+    const die = (reason = 'crashed') => {
+      handlers['render-process-gone']({}, { reason, exitCode: 1 });
+      vi.advanceTimersByTime(1);
+    };
+
+    it('reloads it, so the alarms come back', () => {
+      die();
+      expect(reload).toHaveBeenCalledTimes(1);
+      die('oom');
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops after three in ten minutes, and starts counting again later', () => {
+      for (let i = 0; i < 5; i++) die();
+      expect(reload).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      die();
+      expect(reload).toHaveBeenCalledTimes(4);
+    });
+
+    it('leaves a clean exit or a closed window alone', () => {
+      die('clean-exit');
+      destroyed = true;
+      die();
+      expect(reload).not.toHaveBeenCalled();
+    });
+  });
+
   describe('console-message', () => {
     let log;
     let handler;
