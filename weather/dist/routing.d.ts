@@ -263,6 +263,12 @@ export interface RouteLeg {
      * a flag rather than two numbers a reader is left to combine.
      */
     windAgainstCurrent: boolean;
+    /**
+     * Which of the skipper's waypoints this is, on a passage along a drawn route
+     * (`followRoute`). Absent elsewhere. Anything thinning the track has to keep
+     * these: the route turns here, and cutting the corner may cross land.
+     */
+    waypointIndex?: number;
 }
 export interface RouteResult {
     reachedDestination: boolean;
@@ -340,6 +346,12 @@ export interface RouteResult {
     /** Great-circle distance still to go from the end of the route, where `forecastEnded` is true. */
     shortOfDestinationNm: number | null;
 }
+/** The three fields a route that did not run off the end of its forecast carries. */
+export declare const WITHIN_FORECAST: {
+    readonly forecastEnded: false;
+    readonly forecastEndsAt: null;
+    readonly shortOfDestinationNm: null;
+};
 export interface RouteOptions {
     start: {
         lat: number;
@@ -528,6 +540,131 @@ export interface RouteOptions {
      */
     fuel?: FuelOptions;
 }
+export interface Node {
+    lat: number;
+    lon: number;
+    timeMs: number;
+    parent: Node | null;
+    headingDeg: number;
+    twaDeg: number;
+    twsKts: number;
+    windFromDeg: number;
+    gustKts: number | null;
+    boatSpeedKts: number;
+    distanceNm: number;
+    /** Sign of the wind angle: -1 port, +1 starboard, 0 head/dead down. */
+    tackSide: number;
+    waveHeightM: number | null;
+    waveAngleDeg: number | null;
+    wavePeriodS: number | null;
+    motoring: boolean;
+    /** Engine hours used getting here, so fuel is spent along a route not per leg. */
+    motorHours: number;
+    currentKts: number | null;
+    currentSetDeg: number | null;
+    groundSpeedKts: number;
+    windAgainstCurrent: boolean;
+    /** Index of the route waypoint reached here, on a passage along a drawn route. */
+    waypointIndex?: number;
+}
+/**
+ * "sailing it" or "running it".
+ *
+ * A small word, and not a cosmetic one. A motorboat owner told to check the
+ * chart "before sailing it" is being handed a warning written for somebody
+ * else, and the first thing that costs is their belief that the rest of the
+ * sentence was written for them either.
+ */
+export declare const verb: (propulsion: Propulsion) => "running" | "sailing";
+/**
+ * What using sea state does, and does not, entitle a route to claim.
+ *
+ * Appended at the end rather than led with, because unlike the land warning it
+ * is not the thing most likely to hurt someone — but it is not optional
+ * either. A boat given a wave-aware ETA will trust it further than a wind-only
+ * one, and the extra trust is not earned by anything measured.
+ *
+ * The no-data case gets its own sentence for the same reason a calm and a
+ * headwind do: a plan that quietly fell back to wind-only, in exactly the
+ * coastal or high-latitude corners where the marine models thin out, is one a
+ * skipper would otherwise read as having been checked against the sea.
+ */
+export declare function seaStateWarnings(waves: WaveSampler | undefined, sampleCount: number, seaLimit: number | null): string[];
+/**
+ * What a routed engine is and is not promising.
+ *
+ * The endurance warning is the one that matters. A route that spends its last
+ * litre of diesel three days from anywhere has been planned, arithmetically,
+ * to arrive with nothing in reserve — and a passage plan that quietly assumes
+ * a dry tank at landfall is worse than one that never offered the engine.
+ */
+export declare function motoringWarnings(motoring: MotoringOptions | undefined, legs: RouteLeg[]): string[];
+/**
+ * What a current-aware route is and is not claiming.
+ *
+ * The arithmetic here is the one honest piece of physics in this file — a
+ * boat's track really is its water track plus the current, with no fitted
+ * coefficient anywhere. So the warning is not about the method. It is about
+ * the model underneath it, which resolves an ocean at a scale that misses
+ * every tidal gate, headland race and eddy a coastal passage actually turns
+ * on, and which is the part a skipper might otherwise take on trust.
+ */
+export declare function currentWarnings(currents: CurrentSampler | undefined, sampleCount: number, legs: RouteLeg[]): string[];
+export declare function relativeSide(headingDeg: number, windFromDeg: number): number;
+export declare function buildLegs(node: Node, polarName: string, propulsion?: Propulsion): RouteLeg[];
+export declare function totalDistance(legs: RouteLeg[]): number;
+/**
+ * The engine block of the result, for either kind of vessel.
+ *
+ * Under sail this is `engineUse` unchanged: hours are counted only over the
+ * legs the search chose to motor, and there is no litre figure unless a burn
+ * rate was given.
+ *
+ * Under power the counting is different in a way worth being explicit about.
+ * The engine ran for the whole passage — every leg is a motoring leg — so the
+ * hours are simply the elapsed time, and the fuel follows from the burn rate
+ * rather than from any per-leg decision. That is also why weather costs a
+ * motorboat fuel: a head sea does not reduce the burn, it lengthens the
+ * passage the burn is multiplied by.
+ */
+export declare function propulsionReport(legs: RouteLeg[], propulsion: Propulsion, motoring: MotoringOptions | undefined, fuel: FuelOptions | undefined, ranOutOfFuel: boolean): Pick<RouteResult, 'propulsion' | 'motoringHours' | 'fuelLitres' | 'usableFuelLitres' | 'ranOutOfFuel'>;
+/**
+ * What a routed motorboat is and is not promising.
+ *
+ * Deliberately not the sailing boat's engine warning. That one is about an
+ * auxiliary being used more than its owner meant; this one is about the only
+ * thing moving the vessel, and the number that matters is not how much of the
+ * tank the passage spends but how little is left over when it is wrong.
+ */
+export declare function powerWarnings(fuel: FuelOptions | undefined, legs: RouteLeg[], ranOutOfFuel: boolean): string[];
+export declare function worstCurrent(legs: RouteLeg[]): number | null;
+export declare function worstSeas(legs: RouteLeg[]): number | null;
+/**
+ * The physics of one position: what the boat does on any heading from here.
+ *
+ * Shared by the search (`routeIsochrone`) and by a passage along a route the
+ * skipper drew (`followRoute`), so the two cannot disagree about what a sea or
+ * a current costs.
+ */
+export declare function conditionsFor(sample: WindSample, stream: CurrentSample | null, sea: WaveSample | null, polar: PolarDiagram, seaState: SeaStateOptions | undefined): {
+    windForSails: WindSample;
+    inSea: (speed: number, headingDeg: number) => number;
+    sailedOn: (headingDeg: number, twaDeg: number) => number;
+    groundTrack: (headingDeg: number, throughWaterKts: number) => {
+        courseDeg: number;
+        speedKts: number;
+    };
+    streamOf: () => {
+        currentKts: number | null;
+        currentSetDeg: number | null;
+        windAgainstCurrent: boolean;
+    };
+    seaOf: (headingDeg: number) => {
+        waveHeightM: number | null;
+        waveAngleDeg: number | null;
+        wavePeriodS: number | null;
+    };
+};
 /**
  * Compute a weather-optimal route.
  *

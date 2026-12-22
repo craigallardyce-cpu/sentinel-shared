@@ -153,7 +153,7 @@ export function seaStateFactor(heightM, waveAngleDeg, periodS = null, options = 
     return 1 - Math.min(maxLossFraction, Math.max(0, loss));
 }
 /** The three fields a route that did not run off the end of its forecast carries. */
-const WITHIN_FORECAST = {
+export const WITHIN_FORECAST = {
     forecastEnded: false,
     forecastEndsAt: null,
     shortOfDestinationNm: null
@@ -179,7 +179,7 @@ const WIND_OVER_TIDE_ANGLE_DEG = 120;
  * else, and the first thing that costs is their belief that the rest of the
  * sentence was written for them either.
  */
-const verb = (propulsion) => (propulsion === 'power' ? 'running' : 'sailing');
+export const verb = (propulsion) => (propulsion === 'power' ? 'running' : 'sailing');
 const noLandWarning = (propulsion) => `This route is computed from wind and the vessel's performance model only. It does not know ` +
     'where land, shallows, or traffic schemes are — check every leg against your chart before ' +
     `${verb(propulsion)} it.`;
@@ -210,7 +210,7 @@ const coarseLandWarning = (propulsion) => 'This route was kept clear of the coas
  * coastal or high-latitude corners where the marine models thin out, is one a
  * skipper would otherwise read as having been checked against the sea.
  */
-function seaStateWarnings(waves, sampleCount, seaLimit) {
+export function seaStateWarnings(waves, sampleCount, seaLimit) {
     if (!waves)
         return [];
     if (sampleCount === 0) {
@@ -244,7 +244,7 @@ function seaStateWarnings(waves, sampleCount, seaLimit) {
  * to arrive with nothing in reserve — and a passage plan that quietly assumes
  * a dry tank at landfall is worse than one that never offered the engine.
  */
-function motoringWarnings(motoring, legs) {
+export function motoringWarnings(motoring, legs) {
     if (!motoring)
         return [];
     const { motoringHours } = engineUse(legs, motoring);
@@ -271,7 +271,7 @@ function motoringWarnings(motoring, legs) {
  * every tidal gate, headland race and eddy a coastal passage actually turns
  * on, and which is the part a skipper might otherwise take on trust.
  */
-function currentWarnings(currents, sampleCount, legs) {
+export function currentWarnings(currents, sampleCount, legs) {
     if (!currents)
         return [];
     if (sampleCount === 0) {
@@ -323,13 +323,13 @@ function watchWarnings(nightManoeuvre, legs) {
             : `${note} ${nightWork} sail ${nightWork === 1 ? 'change' : 'changes'} still ${nightWork === 1 ? 'falls' : 'fall'} in darkness.`
     ];
 }
-function relativeSide(headingDeg, windFromDeg) {
+export function relativeSide(headingDeg, windFromDeg) {
     const delta = ((headingDeg - windFromDeg + 540) % 360) - 180;
     if (Math.abs(delta) < 1e-6 || Math.abs(Math.abs(delta) - 180) < 1e-6)
         return 0;
     return delta > 0 ? 1 : -1;
 }
-function buildLegs(node, polarName, propulsion = 'sail') {
+export function buildLegs(node, polarName, propulsion = 'sail') {
     const chain = [];
     for (let n = node; n; n = n.parent)
         chain.push(n);
@@ -366,12 +366,13 @@ function buildLegs(node, polarName, propulsion = 'sail') {
             currentKts: n.currentKts === null ? null : Math.round(n.currentKts * 100) / 100,
             currentSetDeg: n.currentSetDeg === null ? null : Math.round(n.currentSetDeg),
             groundSpeedKts: Math.round(n.groundSpeedKts * 100) / 100,
-            windAgainstCurrent: n.windAgainstCurrent
+            windAgainstCurrent: n.windAgainstCurrent,
+            ...(n.waypointIndex === undefined ? {} : { waypointIndex: n.waypointIndex })
         });
     }
     return legs;
 }
-function totalDistance(legs) {
+export function totalDistance(legs) {
     return Math.round(legs.reduce((sum, l) => sum + l.distanceNm, 0) * 100) / 100;
 }
 /**
@@ -412,7 +413,7 @@ function engineUse(legs, motoring) {
  * motorboat fuel: a head sea does not reduce the burn, it lengthens the
  * passage the burn is multiplied by.
  */
-function propulsionReport(legs, propulsion, motoring, fuel, ranOutOfFuel) {
+export function propulsionReport(legs, propulsion, motoring, fuel, ranOutOfFuel) {
     if (propulsion !== 'power') {
         return {
             propulsion,
@@ -441,7 +442,7 @@ function propulsionReport(legs, propulsion, motoring, fuel, ranOutOfFuel) {
  * thing moving the vessel, and the number that matters is not how much of the
  * tank the passage spends but how little is left over when it is wrong.
  */
-function powerWarnings(fuel, legs, ranOutOfFuel) {
+export function powerWarnings(fuel, legs, ranOutOfFuel) {
     const notes = [
         'This passage is planned at one throttle setting the whole way. A real skipper throttles up ' +
             'to make a window and back off when it turns nasty, and neither is modelled here — the ' +
@@ -467,7 +468,7 @@ function powerWarnings(fuel, legs, ranOutOfFuel) {
     }
     return notes;
 }
-function worstCurrent(legs) {
+export function worstCurrent(legs) {
     let worst = null;
     for (const leg of legs) {
         if (leg.currentKts === null)
@@ -477,7 +478,7 @@ function worstCurrent(legs) {
     }
     return worst;
 }
-function worstSeas(legs) {
+export function worstSeas(legs) {
     let worst = null;
     for (const leg of legs) {
         if (leg.waveHeightM === null)
@@ -486,6 +487,78 @@ function worstSeas(legs) {
             worst = leg.waveHeightM;
     }
     return worst;
+}
+/**
+ * The physics of one position: what the boat does on any heading from here.
+ *
+ * Shared by the search (`routeIsochrone`) and by a passage along a route the
+ * skipper drew (`followRoute`), so the two cannot disagree about what a sea or
+ * a current costs.
+ */
+export function conditionsFor(sample, stream, sea, polar, seaState) {
+    // The current here, and the wind the sails actually feel because of it.
+    //
+    // A boat is a body in the water, so what drives it is the wind relative
+    // to the water — the forecast wind, which is referenced to the ground,
+    // minus the current. In two knots of stream that is a couple of degrees
+    // and a knot: small, free, and in the direction of the truth.
+    const streamVec = stream && Number.isFinite(stream.speedKts) && stream.speedKts > 0
+        ? towardVector(stream.speedKts, stream.setDeg)
+        : null;
+    let windForSails = sample;
+    if (streamVec) {
+        const airOverGround = towardVector(sample.speedKts, (sample.directionDeg + 180) % 360);
+        const airOverWater = vectorToward(airOverGround.u - streamVec.u, airOverGround.v - streamVec.v);
+        windForSails = {
+            speedKts: airOverWater.speedKts,
+            directionDeg: (airOverWater.towardDeg + 180) % 360,
+            gustKts: sample.gustKts
+        };
+    }
+    // Wind over tide: a real wind blowing against a real current. Judged on
+    // the ground-referenced wind, because that is the wind the sea itself is
+    // being built by.
+    const windOverTide = Boolean(streamVec &&
+        stream.speedKts >= WIND_OVER_TIDE_CURRENT_KTS &&
+        sample.speedKts >= WIND_OVER_TIDE_WIND_KTS &&
+        angleBetween((sample.directionDeg + 180) % 360, stream.setDeg) > WIND_OVER_TIDE_ANGLE_DEG);
+    const streamOf = () => ({
+        currentKts: stream && Number.isFinite(stream.speedKts) ? stream.speedKts : null,
+        currentSetDeg: stream && Number.isFinite(stream.speedKts) ? stream.setDeg : null,
+        windAgainstCurrent: windOverTide
+    });
+    // The sea slows a boat under power exactly as it slows one under sail —
+    // more so, since a motoring boat is usually pointing straight into it
+    // rather than choosing a comfortable angle.
+    const inSea = (speed, headingDeg) => {
+        if (!sea || !Number.isFinite(sea.heightM) || speed <= 0)
+            return speed;
+        return (speed *
+            seaStateFactor(sea.heightM, angleBetween(headingDeg, sea.directionDeg), sea.periodS, seaState));
+    };
+    const sailedOn = (headingDeg, twaDeg) => inSea(boatSpeed(polar, twaDeg, windForSails.speedKts), headingDeg);
+    /**
+     * Where the boat actually goes on a heading, and how fast.
+     *
+     * A heading is steered through the water; the ground track is that plus
+     * the current. With no current the two are identical and this costs a
+     * vector addition of zero.
+     */
+    const groundTrack = (headingDeg, throughWaterKts) => {
+        if (!streamVec)
+            return { courseDeg: headingDeg, speedKts: throughWaterKts };
+        const water = towardVector(throughWaterKts, headingDeg);
+        const ground = vectorToward(water.u + streamVec.u, water.v + streamVec.v);
+        return { courseDeg: ground.towardDeg, speedKts: ground.speedKts };
+    };
+    const seaOf = (headingDeg) => ({
+        waveHeightM: sea && Number.isFinite(sea.heightM) ? sea.heightM : null,
+        waveAngleDeg: sea && Number.isFinite(sea.heightM)
+            ? angleBetween(headingDeg, sea.directionDeg)
+            : null,
+        wavePeriodS: sea?.periodS ?? null
+    });
+    return { windForSails, inSea, sailedOn, groundTrack, streamOf, seaOf };
 }
 /**
  * Compute a weather-optimal route.
@@ -686,40 +759,9 @@ export function routeIsochrone(options) {
                 calm++;
                 continue;
             }
-            // The current here, and the wind the sails actually feel because of it.
-            //
-            // A boat is a body in the water, so what drives it is the wind relative
-            // to the water — the forecast wind, which is referenced to the ground,
-            // minus the current. In two knots of stream that is a couple of degrees
-            // and a knot: small, free, and in the direction of the truth.
             const stream = currents ? currents(node.lat, node.lon, node.timeMs) : null;
-            const streamVec = stream && Number.isFinite(stream.speedKts) && stream.speedKts > 0
-                ? towardVector(stream.speedKts, stream.setDeg)
-                : null;
             if (stream && Number.isFinite(stream.speedKts))
                 currentSampleCount++;
-            let windForSails = sample;
-            if (streamVec) {
-                const airOverGround = towardVector(sample.speedKts, (sample.directionDeg + 180) % 360);
-                const airOverWater = vectorToward(airOverGround.u - streamVec.u, airOverGround.v - streamVec.v);
-                windForSails = {
-                    speedKts: airOverWater.speedKts,
-                    directionDeg: (airOverWater.towardDeg + 180) % 360,
-                    gustKts: sample.gustKts
-                };
-            }
-            // Wind over tide: a real wind blowing against a real current. Judged on
-            // the ground-referenced wind, because that is the wind the sea itself is
-            // being built by.
-            const windOverTide = Boolean(streamVec &&
-                stream.speedKts >= WIND_OVER_TIDE_CURRENT_KTS &&
-                sample.speedKts >= WIND_OVER_TIDE_WIND_KTS &&
-                angleBetween((sample.directionDeg + 180) % 360, stream.setDeg) > WIND_OVER_TIDE_ANGLE_DEG);
-            const streamOf = () => ({
-                currentKts: stream && Number.isFinite(stream.speedKts) ? stream.speedKts : null,
-                currentSetDeg: stream && Number.isFinite(stream.speedKts) ? stream.setDeg : null,
-                windAgainstCurrent: windOverTide
-            });
             // The sea here, and what the boat keeps of its polar in it. Sampled once
             // per position: the height and the direction of the sea do not depend on
             // which course is being tried, only the angle between them does.
@@ -735,30 +777,7 @@ export function routeIsochrone(options) {
                     continue;
                 }
             }
-            // The sea slows a boat under power exactly as it slows one under sail —
-            // more so, since a motoring boat is usually pointing straight into it
-            // rather than choosing a comfortable angle.
-            const inSea = (speed, headingDeg) => {
-                if (!sea || !Number.isFinite(sea.heightM) || speed <= 0)
-                    return speed;
-                return (speed *
-                    seaStateFactor(sea.heightM, angleBetween(headingDeg, sea.directionDeg), sea.periodS, seaState));
-            };
-            const sailedOn = (headingDeg, twaDeg) => inSea(boatSpeed(polar, twaDeg, windForSails.speedKts), headingDeg);
-            /**
-             * Where the boat actually goes on a heading, and how fast.
-             *
-             * A heading is steered through the water; the ground track is that plus
-             * the current. With no current the two are identical and this costs a
-             * vector addition of zero.
-             */
-            const groundTrack = (headingDeg, throughWaterKts) => {
-                if (!streamVec)
-                    return { courseDeg: headingDeg, speedKts: throughWaterKts };
-                const water = towardVector(throughWaterKts, headingDeg);
-                const ground = vectorToward(water.u + streamVec.u, water.v + streamVec.v);
-                return { courseDeg: ground.towardDeg, speedKts: ground.speedKts };
-            };
+            const { windForSails, inSea, sailedOn, groundTrack, streamOf, seaOf } = conditionsFor(sample, stream, sea, polar, seaState);
             const toDest = bearingDeg(node.lat, node.lon, destination.lat, destination.lon);
             /**
              * Whether the engine goes on here at all.
@@ -815,13 +834,6 @@ export function routeIsochrone(options) {
                     return { speed: sailed, motoring: false };
                 return { speed: motored, motoring: true };
             };
-            const seaOf = (headingDeg) => ({
-                waveHeightM: sea && Number.isFinite(sea.heightM) ? sea.heightM : null,
-                waveAngleDeg: sea && Number.isFinite(sea.heightM)
-                    ? angleBetween(headingDeg, sea.directionDeg)
-                    : null,
-                wavePeriodS: sea?.periodS ?? null
-            });
             // Whether the crew here is working in the dark. One test per position:
             // every course leaving it does so at the same moment.
             const darkHere = nightPolicy ? isNightAt(node.lat, node.lon, node.timeMs) : false;

@@ -53,6 +53,9 @@ export type {
   FuelOptions
 } from './routing.js';
 
+export { followRoute, boundsForRoute } from './followRoute.js';
+export type { FollowRouteOptions, RouteWaypoint } from './followRoute.js';
+
 export {
   powerPolar,
   powerSeaState,
