@@ -47,6 +47,14 @@ export interface NmeaLiveData {
   w_speed_ref?: 'true' | 'apparent' | null;
   /** When a true wind speed last arrived, as `Date.now()`. Bookkeeping. */
   w_speed_true_at?: number | null;
+  /**
+   * When `depth` was last written, as `Date.now()`; null until it has been.
+   * `depth` keeps its last value when the sounder stops, so anything that judges
+   * it asks `isReadingFresh(depth_at)` first.
+   */
+  depth_at?: number | null;
+  /** The same for `w_speed`. */
+  w_speed_at?: number | null;
   /** Magnetic variation in degrees, east positive, when RMC or HDG has given one. */
   mag_var?: number | null;
   sentenceCount: number;
@@ -90,6 +98,18 @@ export function isFixFresh(
   return now - lastFixAt <= maxAgeMs;
 }
 
+/**
+ * How old an instrument reading (depth, wind) may be and still be judged, in
+ * milliseconds. Longer than a fix is given: a sounder or a wind sensor may
+ * report every few seconds, and must not flicker in and out.
+ */
+export const READING_MAX_AGE_MS = 30_000;
+
+/** Whether a reading taken at `at` is still current. Never having had one is not. */
+export function isReadingFresh(at: number | null | undefined, now: number = Date.now()): boolean {
+  return isFixFresh(at, now, READING_MAX_AGE_MS);
+}
+
 export function createNmeaLiveData(): NmeaLiveData {
   return {
     lat: null,
@@ -102,6 +122,8 @@ export function createNmeaLiveData(): NmeaLiveData {
     depth_state: createDepthState(),
     w_speed_ref: null,
     w_speed_true_at: null,
+    depth_at: null,
+    w_speed_at: null,
     mag_var: null,
     sentenceCount: 0,
     lastUpdate: 0,
@@ -762,6 +784,7 @@ export function handleNmeaSentence(sentence: string, liveData: NmeaLiveData): vo
     liveData.w_speed = parsed.tws;
     liveData.w_speed_ref = 'true';
     liveData.w_speed_true_at = now;
+    liveData.w_speed_at = now;
     updated = true;
   } else if (parsed.aws !== undefined) {
     const trueAt = liveData.w_speed_true_at;
@@ -769,6 +792,7 @@ export function handleNmeaSentence(sentence: string, liveData: NmeaLiveData): vo
     if (!trueIsRecent) {
       liveData.w_speed = parsed.aws;
       liveData.w_speed_ref = 'apparent';
+      liveData.w_speed_at = now;
       updated = true;
     }
   }
@@ -794,6 +818,7 @@ export function handleNmeaSentence(sentence: string, liveData: NmeaLiveData): vo
   if (reading) {
     liveData.depth = reading.depthM * M_TO_FT;
     liveData.depth_datum = reading.datum;
+    liveData.depth_at = now;
     updated = true;
   }
 

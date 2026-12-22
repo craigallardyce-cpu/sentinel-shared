@@ -199,13 +199,13 @@ function parseAisSentence(sentence) {
         // Position report (Types 1, 2, 3)
         if ([1, 2, 3].includes(msgType)) {
             const sogRaw = getBitsInt(bits, 50, 10);
-            const sog = sogRaw < 1023 ? sogRaw / 10 : 0;
+            const sog = sogRaw < 1023 ? sogRaw / 10 : undefined;
             const lonRaw = getBitsInt(bits, 61, 28, true);
             const latRaw = getBitsInt(bits, 89, 27, true);
             const lon = lonRaw / 600000;
             const lat = latRaw / 600000;
             const cogRaw = getBitsInt(bits, 116, 12);
-            const cog = cogRaw < 3600 ? cogRaw / 10 : 0;
+            const cog = cogRaw < 3600 ? cogRaw / 10 : undefined;
             const hdgRaw = getBitsInt(bits, 128, 9);
             // 0 to 359 is a heading and 511 means none. Due north is 0, and it used
             // to be taken for "not available" and replaced by the course.
@@ -229,13 +229,13 @@ function parseAisSentence(sentence) {
         // Class B Position report (Types 18, 19)
         if ([18, 19].includes(msgType)) {
             const sogRaw = getBitsInt(bits, 46, 10);
-            const sog = sogRaw < 1023 ? sogRaw / 10 : 0;
+            const sog = sogRaw < 1023 ? sogRaw / 10 : undefined;
             const lonRaw = getBitsInt(bits, 57, 28, true);
             const latRaw = getBitsInt(bits, 85, 27, true);
             const lon = lonRaw / 600000;
             const lat = latRaw / 600000;
             const cogRaw = getBitsInt(bits, 112, 12);
-            const cog = cogRaw < 3600 ? cogRaw / 10 : 0;
+            const cog = cogRaw < 3600 ? cogRaw / 10 : undefined;
             const hdgRaw = getBitsInt(bits, 124, 9);
             // 0 to 359 is a heading and 511 means none. Due north is 0, and it used
             // to be taken for "not available" and replaced by the course.
@@ -397,6 +397,30 @@ function calculateTargetMetrics(ownLat, ownLon, ownSog = 0, ownCog = 0, tgtLat, 
     };
 }
 /**
+ * The slowest speed at which a target's position is carried forward between
+ * reports. Below it the reported speed is mostly GPS noise, and a boat at
+ * anchor, which may report every three minutes, would drift about on it.
+ */
+const PROJECT_MIN_SOG_KTS = 2;
+/**
+ * Where a moving target is now: its last reported position carried along its
+ * course for as long as ago that was. A target seconds from its closest
+ * approach otherwise stays there until its next report, or for the ten minutes
+ * it takes to be purged.
+ */
+function positionNow(target, now) {
+    const { lat, lon, sog, cog, lastPositionAt } = target;
+    if (sog === undefined || cog === undefined || sog < PROJECT_MIN_SOG_KTS || lastPositionAt === undefined) {
+        return { lat, lon };
+    }
+    const nm = (sog * Math.max(0, now - lastPositionAt)) / 3600000;
+    const rad = Math.PI / 180;
+    return {
+        lat: lat + (nm * Math.cos(cog * rad)) / 60,
+        lon: lon + (nm * Math.sin(cog * rad)) / (60 * Math.cos(lat * rad))
+    };
+}
+/**
  * Generates or updates the target list, recalculating relative motion against
  * own ship.
  *
@@ -441,18 +465,22 @@ function getUpdatedAisTargets(currentTargetsMap, ownShipLat, ownShipLon, ownShip
             (target.lat === 0 && target.lon === 0)) {
             continue;
         }
-        const safeSog = typeof target.sog === 'number' && !isNaN(target.sog) ? target.sog : 0;
-        const safeCog = typeof target.cog === 'number' && !isNaN(target.cog) ? target.cog : 0;
-        const metrics = calculateTargetMetrics(ownShipLat, ownShipLon, ownShipSog, ownShipCog, target.lat, target.lon, safeSog, safeCog);
+        const sog = Number.isFinite(target.sog) ? target.sog : undefined;
+        const cog = Number.isFinite(target.cog) ? target.cog : undefined;
+        // `lat`, `lon` and `coords` stay as reported; only the metrics are for now.
+        const at = positionNow({ ...target, sog, cog }, now);
+        // A speed with no course, or the reverse, gives no direction to move it in.
+        const motionKnown = sog !== undefined && cog !== undefined;
+        const metrics = calculateTargetMetrics(ownShipLat, ownShipLon, ownShipSog, ownShipCog, at.lat, at.lon, motionKnown ? sog : 0, motionKnown ? cog : 0);
         const fullTargetObj = {
             ...target,
             name: target.name || `MMSI ${mmsi}`,
-            sog: safeSog,
-            cog: safeCog,
+            sog,
+            cog,
             id: target.id || `t-${mmsi}`,
             coords: [target.lat, target.lon],
-            sogText: `${safeSog.toFixed(1)} kts`,
-            cogText: `${Math.round(safeCog).toString().padStart(3, '0')}° T`,
+            sogText: sog === undefined ? '---' : `${sog.toFixed(1)} kts`,
+            cogText: cog === undefined ? '---' : `${Math.round(cog).toString().padStart(3, '0')}° T`,
             ...metrics
         };
         result.push(fullTargetObj);

@@ -145,8 +145,18 @@ function claimSingleInstanceLock(app, { getMainWindow } = {}) {
   return true;
 }
 
-/** Attaches standard diagnostic logging to a BrowserWindow's webContents. */
+/** Reloads allowed within RELOAD_WINDOW_MS before a crashing window is left alone. */
+const MAX_CRASH_RELOADS = 3;
+const RELOAD_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Attaches standard diagnostic logging to a BrowserWindow's webContents, and
+ * reloads the window when its process dies. The alarm tone and the on-screen
+ * alarms live in that process: without the reload a crash left a blank window
+ * and silence until somebody looked.
+ */
 function attachWindowDiagnostics(window) {
+  let reloads = [];
   window.webContents.on('did-start-loading', () => {
     console.log('[Window] did-start-loading');
   });
@@ -161,6 +171,18 @@ function attachWindowDiagnostics(window) {
   });
   window.webContents.on('render-process-gone', (event, details) => {
     console.error('[Window] render-process-gone:', details.reason, details.exitCode);
+    if (details.reason === 'clean-exit') return;
+    const now = Date.now();
+    reloads = reloads.filter((at) => now - at < RELOAD_WINDOW_MS);
+    if (reloads.length >= MAX_CRASH_RELOADS) {
+      console.error('[Window] The window keeps crashing; not reloading it again.');
+      return;
+    }
+    reloads.push(now);
+    // Not from inside the event: the dead process is still being torn down.
+    setImmediate(() => {
+      if (!window.isDestroyed()) window.webContents.reload();
+    });
   });
   // One named parameter: Electron warns about the deprecated form by the
   // listener's arity, and a rest parameter does not count towards it.
