@@ -74,6 +74,19 @@ export interface MigrateLegacyResult {
  */
 export const DEFAULT_MARKER_KEY = 'sentinel.migrated.legacy.v3';
 
+/** Beside the marker: the settings an unfinished run has already dealt with. */
+const progressKeyFor = (markerKey: string) => `${markerKey}.settled`;
+
+/** The settings an earlier, unfinished run settled. Empty when there was none, or it cannot be read. */
+function readSettled(storage: StorageLike, markerKey: string): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(progressKeyFor(markerKey)) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /**
  * **Call this only after every cloud layer has finished `load()`.**
  *
@@ -111,7 +124,18 @@ export async function migrateLegacyKeys<D extends Record<string, AnySpec>>(
        value that is already there is harmless; losing one is not. */
   }
 
+  /*
+    What an earlier run already settled is not looked at again.
+
+    A run in which one write failed leaves the marker off so that it runs again,
+    and "does a layer hold a value?" was the only thing that kept it off the
+    settings that had landed. Clearing one of them in between empties its layer,
+    so the next run found it unset and wrote the old value back.
+  */
+  const settled = readSettled(storage, markerKey);
+
   for (const definition of registry.all()) {
+    if (settled.has(definition.key)) continue;
     const legacyKeys = definition.legacy?.[app];
     if (!legacyKeys || legacyKeys.length === 0) continue;
 
@@ -136,7 +160,10 @@ export async function migrateLegacyKeys<D extends Record<string, AnySpec>>(
       } catch {
         own = null;
       }
-      if (own !== null) continue;
+      if (own !== null) {
+        settled.add(definition.key);
+        continue;
+      }
     } else if (settings.source(definition.key) !== 'unset' && settings.source(definition.key) !== 'default') {
       /*
         Skip only when a real LAYER already holds a value -- not when the declared
@@ -149,6 +176,7 @@ export async function migrateLegacyKeys<D extends Record<string, AnySpec>>(
         book's quick-tap presets -- would have lost a navigator's edited list on
         upgrade and shown them the starter list instead.
       */
+      settled.add(definition.key);
       continue;
     }
 
@@ -188,12 +216,13 @@ export async function migrateLegacyKeys<D extends Record<string, AnySpec>>(
     try {
       await settings.set(definition.key, parsed, { scope: target });
       result.migrated[definition.key] = target;
+      settled.add(definition.key);
     } catch {
       /*
         Offline, signed out, or refused. Carry on with the rest, but leave the
         marker unwritten below so the whole migration runs again next time; the
-        legacy key is still in storage for it. Anything that did land is skipped
-        on that run, because its layer now holds a value.
+        legacy key is still in storage for it. Anything that did land is in
+        `settled`, so that run leaves it alone, cleared since or not.
       */
       result.failed.push(definition.key);
     }
@@ -205,9 +234,14 @@ export async function migrateLegacyKeys<D extends Record<string, AnySpec>>(
     migration as done and the values it could not carry were never tried again.
     An unparseable value does not hold it back: no later run could read it either.
   */
-  if (!dryRun && result.failed.length === 0) {
+  if (!dryRun) {
     try {
-      storage.setItem(markerKey, new Date().toISOString());
+      if (result.failed.length === 0) {
+        storage.setItem(markerKey, new Date().toISOString());
+        storage.removeItem(progressKeyFor(markerKey));
+      } else {
+        storage.setItem(progressKeyFor(markerKey), JSON.stringify([...settled]));
+      }
     } catch {
       /* Unmarked: it will run again next boot and be a no-op for anything that
          landed, because a configured setting is skipped. */

@@ -82,6 +82,7 @@ export declare const FLEET_SETTINGS: import("./registry.js").Registry<{
     'vhf.retention_days': import("./types.js").SettingSpec<number>;
     'vhf.squelch_threshold_db': import("./types.js").SettingSpec<number>;
     'vhf.hangover_ms': import("./types.js").SettingSpec<number>;
+    'vhf.input_device': import("./types.js").SettingSpec<string>;
     'vhf.monitor_audio': import("./types.js").SettingSpec<boolean> & {
         default: boolean | ((platform: import("./types.js").PlatformContext) => boolean);
     };
