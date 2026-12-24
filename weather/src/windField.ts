@@ -246,13 +246,6 @@ function slot(values: number[], target: number): { lo: number; hi: number; frac:
 }
 
 /**
- * A sampler over a fetched field, for the router to call.
- *
- * Returns null outside the grid in space or time rather than clamping to the
- * edge: a router told the wind at the boundary continues forever will happily
- * plan a passage through forecast it does not have.
- */
-/**
  * The last hour a wind field covers in full, epoch ms, or null if it covers none.
  *
  * What `routeIsochrone`'s `forecastEndsMs` wants. The last entry of `times` is
@@ -279,6 +272,13 @@ export function forecastEndOf(field: WindField): number | null {
   return null;
 }
 
+/**
+ * A sampler over a fetched field, for the router to call.
+ *
+ * Returns null outside the grid in space or time rather than clamping to the
+ * edge: a router told the wind at the boundary continues forever will happily
+ * plan a passage through forecast it does not have.
+ */
 export function createWindSampler(field: WindField): WindSampler {
   return (lat: number, lon: number, timeMs: number): WindSample | null => {
     const y = slot(field.lats, lat);

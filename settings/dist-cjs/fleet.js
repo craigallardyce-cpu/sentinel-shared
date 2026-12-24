@@ -409,15 +409,32 @@ exports.FLEET_SETTINGS = (0, registry_js_1.createRegistry)({
         placeholder: 'milliseconds',
         legacy: { ocean: ['hangover_time'] },
     }),
+    'vhf.input_device': (0, registry_js_1.defineSetting)({
+        /*
+          The audio input the radio's cable is plugged into, on a computer. A
+          browser's id for the input, which means something on this machine only, so
+          it is the device's and no wider. Android and iOS ask the system what is
+          connected and never read this.
+    
+          Managed: OceanSentinel's VHF Monitor writes it when an input is picked from
+          its list. An id is not something anybody could type into a field.
+        */
+        scopes: ['device'],
+        type: (0, valueTypes_js_1.stringType)({ maxLength: 256 }),
+        label: "The radio's audio input",
+        managed: true,
+    }),
     'vhf.monitor_audio': (0, registry_js_1.defineSetting)({
         scopes: ['device'],
         type: valueTypes_js_1.boolType,
         /*
           The one genuinely platform-dependent default in the fleet, and the reason
-          `default` may be a function at all. OceanSentinel's own comment records
-          why: a phone or tablet's microphone is usually the input, so playing it
-          back through the built-in speaker feeds the mic straight into itself. A PC
-          on a radio's line-out wants to hear the traffic.
+          `default` may be a function at all. A PC on a radio's line-out wants to
+          hear the traffic. A phone or tablet stays quiet unless asked: its input is
+          a cable or a Bluetooth adapter from a radio that is usually in earshot
+          already, and with a Bluetooth adapter the sound can go back out through the
+          same adapter. (The built-in microphone is no longer ever the input, so
+          feeding the speaker back into it is not the reason it once was.)
         */
         default: (platform) => !platform.native,
         label: 'Monitor audio through the speaker',
