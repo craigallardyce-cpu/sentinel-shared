@@ -31,6 +31,9 @@ export interface SupabaseClientLike {
             data: any;
             error: any;
         }>;
+        resend(params: any): Promise<{
+            error: any;
+        }>;
         signOut(options?: {
             scope?: 'global' | 'local' | 'others';
         }): Promise<{
@@ -152,6 +155,15 @@ export declare const DELETE_ACCOUNT_URL = "https://marinersentinel.com/account#d
  * without it still opens the Account page.
  */
 export declare const PASSWORD_RESET_URL = "https://marinersentinel.com/account#sign-in";
+/**
+ * Where the link in a sign-up confirmation email returns to, for the same
+ * reason: the website's Account page finishes it and says to go back to the app.
+ * Used only while Supabase's "Confirm email" setting is on.
+ */
+export declare const EMAIL_CONFIRMED_URL = "https://marinersentinel.com/account";
+export declare const ALREADY_REGISTERED_MESSAGE = "There is already an account for that address. Sign in with its password, or choose Forgot your password?";
+export declare const STILL_UNCONFIRMED_MESSAGE = "That address isn't confirmed yet. Open the link in the email first, then sign in.";
+export declare const TOO_MANY_EMAILS_MESSAGE = "Too many emails have been asked for. Wait a minute, then try again.";
 /** The sign-up confirmation, worded as the Privacy Policy's section 11 sets the age. */
 export declare const AGE_CONFIRMATION_LABEL = "I'm 18 or older, or the age of majority where I live if that is higher.";
 export declare const AGE_REQUIRED_MESSAGE = "To create an account, confirm that you are 18 or older, or the age of majority where you live.";
