@@ -24,6 +24,7 @@ export interface SupabaseClientLike {
     ): { data: { subscription: { unsubscribe: () => void } } };
     signInWithPassword(credentials: { email: string; password: string }): Promise<{ error: any }>;
     signUp(params: any): Promise<{ data: any; error: any }>;
+    resend(params: any): Promise<{ error: any }>;
     signOut(options?: { scope?: 'global' | 'local' | 'others' }): Promise<{ error: any }>;
   };
   from(table: string): any;
@@ -165,6 +166,28 @@ function openDeleteAccount(): void {
  * without it still opens the Account page.
  */
 export const PASSWORD_RESET_URL = 'https://marinersentinel.com/account#sign-in';
+
+/**
+ * Where the link in a sign-up confirmation email returns to, for the same
+ * reason: the website's Account page finishes it and says to go back to the app.
+ * Used only while Supabase's "Confirm email" setting is on.
+ */
+export const EMAIL_CONFIRMED_URL = 'https://marinersentinel.com/account';
+
+export const ALREADY_REGISTERED_MESSAGE =
+  'There is already an account for that address. Sign in with its password, or choose Forgot your password?';
+export const STILL_UNCONFIRMED_MESSAGE =
+  "That address isn't confirmed yet. Open the link in the email first, then sign in.";
+export const TOO_MANY_EMAILS_MESSAGE = 'Too many emails have been asked for. Wait a minute, then try again.';
+
+const isUnconfirmed = (error: any) =>
+  error?.code === 'email_not_confirmed' || /email not confirmed/i.test(error?.message || '');
+
+/** Supabase's wording, except where it means nothing to the person reading it. */
+const emailErrorText = (error: any, fallback: string): string =>
+  error?.code === 'over_email_send_rate_limit' || error?.status === 429
+    ? TOO_MANY_EMAILS_MESSAGE
+    : error?.message || fallback;
 
 /** The sign-up confirmation, worded as the Privacy Policy's section 11 sets the age. */
 export const AGE_CONFIRMATION_LABEL = "I'm 18 or older, or the age of majority where I live if that is higher.";
@@ -390,6 +413,10 @@ export function AuthScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isRegistering, setIsRegistering] = useState(false);
+  // The address waiting for its confirmation link, while "Confirm email" is on
+  // in Supabase. The form gives way to "Check your email" until it is null.
+  const [confirmingEmail, setConfirmingEmail] = useState<string | null>(null);
+  const [emailSentAgain, setEmailSentAgain] = useState(false);
   /*
     The Privacy Policy (section 11) sets the minimum age at 18, or the age of
     majority where the person lives if that is higher (19 in some provinces and
@@ -866,14 +893,44 @@ export function AuthScreen({
     }
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setLoading(true);
     setError('');
+    setEmailSentAgain(false);
 
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      setError(error.message);
+    if (!error) {
+      setConfirmingEmail(null);
+      return;
+    }
+    setLoading(false);
+    if (isUnconfirmed(error)) {
+      if (confirmingEmail) setError(STILL_UNCONFIRMED_MESSAGE);
+      else setConfirmingEmail(email.trim());
+      return;
+    }
+    // From "Check your email", a password the account does not have goes back to
+    // the form, with Forgot your password? under it. No connection stays put.
+    if (error.status === 400) setConfirmingEmail(null);
+    setError(error.message);
+  };
+
+  const handleResendConfirmation = async () => {
+    setLoading(true);
+    setError('');
+    setEmailSentAgain(false);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: confirmingEmail,
+        options: { emailRedirectTo: EMAIL_CONFIRMED_URL }
+      });
+      if (error) throw error;
+      setEmailSentAgain(true);
+    } catch (err: any) {
+      setError(emailErrorText(err, 'Could not send the email. Please try again.'));
+    } finally {
       setLoading(false);
     }
   };
@@ -898,6 +955,7 @@ export function AuthScreen({
         email,
         password,
         options: {
+          emailRedirectTo: EMAIL_CONFIRMED_URL,
           data: {
             full_name: defaultName,
             age_confirmed_at: now,
@@ -913,12 +971,19 @@ export function AuthScreen({
       if (session) {
         await checkAccess(session.user.id);
       } else {
-        alert('Account registered successfully! Please sign in using your credentials.');
+        // "Confirm email" is on. For an address that already has an account
+        // Supabase then reports no error: it returns a made-up user with no
+        // identities, and sends nothing.
         setIsRegistering(false);
-        setError('Registration successful! Please sign in.');
+        const identities = data?.user?.identities;
+        if (Array.isArray(identities) && identities.length === 0) {
+          setError(ALREADY_REGISTERED_MESSAGE);
+        } else {
+          setConfirmingEmail(email.trim());
+        }
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to register account.');
+      setError(emailErrorText(err, 'Failed to register account.'));
     } finally {
       setLoading(false);
     }
@@ -1098,10 +1163,61 @@ export function AuthScreen({
           )}
           <h1 className="text-2xl font-heading font-semibold text-text-primary">{appName}</h1>
           <p className="text-sm text-text-secondary mt-2">
-            {isRegistering ? 'Create your credentials for free' : 'Sign in to continue'}
+            {confirmingEmail ? 'Check your email' : isRegistering ? 'Create your credentials for free' : 'Sign in to continue'}
           </p>
         </div>
 
+        {confirmingEmail ? (
+        <div className="p-8 space-y-6">
+          {error && (
+            <div role="alert" className="bg-red/10 border border-red/50 p-4 rounded-md flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red shrink-0 mt-0.5" />
+              <p className="text-sm text-red">{error}</p>
+            </div>
+          )}
+          <div className="space-y-3 text-sm text-text-secondary leading-relaxed">
+            <p>
+              We sent a link to{' '}
+              <span className="font-semibold text-text-primary break-all">{confirmingEmail}</span>. Open it, on this
+              device or another, to confirm the address. Then come back here and sign in.
+            </p>
+            <p role="status">
+              {emailSentAgain
+                ? 'We have sent the email again. Use the link in the newest one.'
+                : 'It can take a few minutes. Check the spam folder if it does not arrive.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleLogin()}
+            disabled={loading}
+            className="w-full bg-cyan hover:bg-cyan text-bg-app font-bold py-3 px-4 rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loading ? 'Processing...' : "I've confirmed, sign in"}
+          </button>
+          <div className="flex flex-col items-center gap-4">
+            <button
+              type="button"
+              onClick={handleResendConfirmation}
+              disabled={loading}
+              className="text-body-sm font-semibold text-cyan hover:underline disabled:opacity-50"
+            >
+              Send the email again
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmingEmail(null);
+                setEmailSentAgain(false);
+                setError('');
+              }}
+              className="text-body-sm font-semibold text-cyan hover:underline"
+            >
+              Use a different email address
+            </button>
+          </div>
+        </div>
+        ) : (
         <form onSubmit={isRegistering ? handleSignUp : handleLogin} className="p-8 space-y-6">
           {error && (
             <div className="bg-red/10 border border-red/50 p-4 rounded-md flex items-start gap-3">
@@ -1244,6 +1360,7 @@ export function AuthScreen({
             )}
           </div>
         </form>
+        )}
       </div>
     </div>
   );

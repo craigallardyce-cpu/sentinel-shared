@@ -100,6 +100,7 @@ function makeMockSupabase(opts: MockSupabaseOptions = {}) {
       }),
       signInWithPassword: vi.fn(async () => ({ error: signInError })),
       signUp: vi.fn(async () => ({ data: { session }, error: null })),
+      resend: vi.fn(async () => ({ error: null })),
       signOut: vi.fn(async () => ({ error: null }))
     },
     from: vi.fn((table: string) => {
@@ -959,8 +960,6 @@ describe('AuthScreen — age confirmation at sign-up', () => {
   });
 
   it('records when the age was confirmed on the new account', async () => {
-    // No session comes back, so the form announces the registration with alert().
-    vi.spyOn(window, 'alert').mockImplementation(() => {});
     const supabase = renderSignUp();
     await openSignUp();
     fireEvent.click(screen.getByLabelText(/I'm 18 or older/));
@@ -1510,5 +1509,101 @@ describe('offlineGrantUserId — who an offline start was admitted as (OceanSent
     watchForSignOut(supabase, { storage, accessStorageKey: KEY, onSignedOut: vi.fn() });
     supabase.__triggerAuthChange('SIGNED_OUT', null);
     expect(offlineGrantUserId(storage, KEY, 30, offline)).toBeNull();
+  });
+});
+
+describe('AuthScreen — "Confirm email" on in Supabase', () => {
+  const unconfirmed = { code: 'email_not_confirmed', status: 400, message: 'Email not confirmed' };
+  const waiting = { data: { user: { id: 'u', identities: [{ id: 'i' }] }, session: null }, error: null };
+
+  async function signUp(result: any) {
+    const supabase: any = makeMockSupabase({ session: null });
+    supabase.auth.signUp.mockResolvedValue(result);
+    render(
+      <AuthScreen
+        storage={storage}
+        appName="Harbor Sentinel"
+        appId="HarborSentinel"
+        accessStorageKey="harborsentinel_access"
+        productId="prod-1"
+        supabase={supabase}
+        isConfigured={true}
+        fetchMachineId={fetchMachineId}
+        onAuthenticated={vi.fn()}
+      />
+    );
+    await screen.findByText('Sign in to continue');
+    fireEvent.click(screen.getByText("Don't have an account? Create one"));
+    fireEvent.change(screen.getByPlaceholderText('captain@vessel.com'), { target: { value: 'skipper@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: 'correct-horse' } });
+    fireEvent.click(screen.getByLabelText(/I'm 18 or older/));
+    fireEvent.submit(screen.getByText('Register Account').closest('form')!);
+    return supabase;
+  }
+
+  it('says to check the email after signing up, and sends the link back to the website', async () => {
+    const supabase = await signUp(waiting);
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    expect(screen.getByText('skipper@example.com')).toBeInTheDocument();
+    expect(supabase.auth.signUp.mock.calls[0][0].options.emailRedirectTo).toBe('https://marinersentinel.com/account');
+  });
+
+  it('sends the email again, and says so when that is asked too often', async () => {
+    const supabase = await signUp(waiting);
+    fireEvent.click(await screen.findByText('Send the email again'));
+    expect(await screen.findByText(/sent the email again/)).toBeInTheDocument();
+    expect(supabase.auth.resend).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'signup', email: 'skipper@example.com' })
+    );
+    supabase.auth.resend.mockResolvedValue({ error: { status: 429, message: 'For security purposes...' } });
+    fireEvent.click(screen.getByText('Send the email again'));
+    expect(await screen.findByText(/Too many emails/)).toBeInTheDocument();
+    expect(screen.queryByText(/sent the email again/)).not.toBeInTheDocument();
+  });
+
+  it('signs in with what was typed, and stays put while the address is unconfirmed', async () => {
+    const supabase = await signUp(waiting);
+    supabase.auth.signInWithPassword.mockResolvedValue({ error: unconfirmed });
+    fireEvent.click(await screen.findByText("I've confirmed, sign in"));
+    expect(await screen.findByText(/isn't confirmed yet/)).toBeInTheDocument();
+    expect(supabase.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'skipper@example.com',
+      password: 'correct-horse'
+    });
+    supabase.auth.signInWithPassword.mockResolvedValue({
+      error: { code: 'invalid_credentials', status: 400, message: 'Invalid login credentials' }
+    });
+    fireEvent.click(screen.getByText("I've confirmed, sign in"));
+    expect(await screen.findByText('Forgot your password?')).toBeInTheDocument();
+    expect(screen.getByText('Invalid login credentials')).toBeInTheDocument();
+  });
+
+  it('says so when the address already has an account', async () => {
+    await signUp({ data: { user: { id: 'x', identities: [] }, session: null }, error: null });
+    expect(await screen.findByText(/already an account for that address/)).toBeInTheDocument();
+    expect(screen.getByText('Sign In')).toBeInTheDocument();
+    expect(screen.queryByText('Check your email')).not.toBeInTheDocument();
+  });
+
+  it('shows the same screen when an unconfirmed account signs in', async () => {
+    const supabase = makeMockSupabase({ session: null, signInError: unconfirmed });
+    render(
+      <AuthScreen
+        storage={storage}
+        appName="Harbor Sentinel"
+        appId="HarborSentinel"
+        accessStorageKey="harborsentinel_access"
+        productId="prod-1"
+        supabase={supabase}
+        isConfigured={true}
+        fetchMachineId={fetchMachineId}
+        onAuthenticated={vi.fn()}
+      />
+    );
+    await screen.findByText('Sign in to continue');
+    fireEvent.change(screen.getByPlaceholderText('captain@vessel.com'), { target: { value: 'skipper@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: 'pw' } });
+    fireEvent.submit(screen.getByText('Sign In').closest('form')!);
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
   });
 });

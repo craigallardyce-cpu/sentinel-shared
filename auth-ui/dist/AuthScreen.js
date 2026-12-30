@@ -39,6 +39,20 @@ function openDeleteAccount() {
  * without it still opens the Account page.
  */
 export const PASSWORD_RESET_URL = 'https://marinersentinel.com/account#sign-in';
+/**
+ * Where the link in a sign-up confirmation email returns to, for the same
+ * reason: the website's Account page finishes it and says to go back to the app.
+ * Used only while Supabase's "Confirm email" setting is on.
+ */
+export const EMAIL_CONFIRMED_URL = 'https://marinersentinel.com/account';
+export const ALREADY_REGISTERED_MESSAGE = 'There is already an account for that address. Sign in with its password, or choose Forgot your password?';
+export const STILL_UNCONFIRMED_MESSAGE = "That address isn't confirmed yet. Open the link in the email first, then sign in.";
+export const TOO_MANY_EMAILS_MESSAGE = 'Too many emails have been asked for. Wait a minute, then try again.';
+const isUnconfirmed = (error) => error?.code === 'email_not_confirmed' || /email not confirmed/i.test(error?.message || '');
+/** Supabase's wording, except where it means nothing to the person reading it. */
+const emailErrorText = (error, fallback) => error?.code === 'over_email_send_rate_limit' || error?.status === 429
+    ? TOO_MANY_EMAILS_MESSAGE
+    : error?.message || fallback;
 /** The sign-up confirmation, worded as the Privacy Policy's section 11 sets the age. */
 export const AGE_CONFIRMATION_LABEL = "I'm 18 or older, or the age of majority where I live if that is higher.";
 export const AGE_REQUIRED_MESSAGE = 'To create an account, confirm that you are 18 or older, or the age of majority where you live.';
@@ -232,6 +246,10 @@ export function AuthScreen({ appName, brandIcon, appId, storage, accessStorageKe
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isRegistering, setIsRegistering] = useState(false);
+    // The address waiting for its confirmation link, while "Confirm email" is on
+    // in Supabase. The form gives way to "Check your email" until it is null.
+    const [confirmingEmail, setConfirmingEmail] = useState(null);
+    const [emailSentAgain, setEmailSentAgain] = useState(false);
     /*
       The Privacy Policy (section 11) sets the minimum age at 18, or the age of
       majority where the person lives if that is higher (19 in some provinces and
@@ -685,12 +703,47 @@ export function AuthScreen({ appName, brandIcon, appId, storage, accessStorageKe
         }
     };
     const handleLogin = async (e) => {
-        e.preventDefault();
+        e?.preventDefault();
         setLoading(true);
         setError('');
+        setEmailSentAgain(false);
         const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) {
-            setError(error.message);
+        if (!error) {
+            setConfirmingEmail(null);
+            return;
+        }
+        setLoading(false);
+        if (isUnconfirmed(error)) {
+            if (confirmingEmail)
+                setError(STILL_UNCONFIRMED_MESSAGE);
+            else
+                setConfirmingEmail(email.trim());
+            return;
+        }
+        // From "Check your email", a password the account does not have goes back to
+        // the form, with Forgot your password? under it. No connection stays put.
+        if (error.status === 400)
+            setConfirmingEmail(null);
+        setError(error.message);
+    };
+    const handleResendConfirmation = async () => {
+        setLoading(true);
+        setError('');
+        setEmailSentAgain(false);
+        try {
+            const { error } = await supabase.auth.resend({
+                type: 'signup',
+                email: confirmingEmail,
+                options: { emailRedirectTo: EMAIL_CONFIRMED_URL }
+            });
+            if (error)
+                throw error;
+            setEmailSentAgain(true);
+        }
+        catch (err) {
+            setError(emailErrorText(err, 'Could not send the email. Please try again.'));
+        }
+        finally {
             setLoading(false);
         }
     };
@@ -713,6 +766,7 @@ export function AuthScreen({ appName, brandIcon, appId, storage, accessStorageKe
                 email,
                 password,
                 options: {
+                    emailRedirectTo: EMAIL_CONFIRMED_URL,
                     data: {
                         full_name: defaultName,
                         age_confirmed_at: now,
@@ -728,13 +782,21 @@ export function AuthScreen({ appName, brandIcon, appId, storage, accessStorageKe
                 await checkAccess(session.user.id);
             }
             else {
-                alert('Account registered successfully! Please sign in using your credentials.');
+                // "Confirm email" is on. For an address that already has an account
+                // Supabase then reports no error: it returns a made-up user with no
+                // identities, and sends nothing.
                 setIsRegistering(false);
-                setError('Registration successful! Please sign in.');
+                const identities = data?.user?.identities;
+                if (Array.isArray(identities) && identities.length === 0) {
+                    setError(ALREADY_REGISTERED_MESSAGE);
+                }
+                else {
+                    setConfirmingEmail(email.trim());
+                }
             }
         }
         catch (err) {
-            setError(err.message || 'Failed to register account.');
+            setError(emailErrorText(err, 'Failed to register account.'));
         }
         finally {
             setLoading(false);
@@ -784,7 +846,13 @@ export function AuthScreen({ appName, brandIcon, appId, storage, accessStorageKe
                                     ? `Your ${appName} free trial ended on ${new Date(lapsedTrialEndMs).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}.`
                                     : `No active ${appName} subscription found.` })] }), storeBuild ? (_jsxs("div", { className: "bg-bg-panel/60 p-4 rounded-xl border border-border-color/50 text-body-sm text-text-secondary leading-relaxed space-y-3", children: [_jsxs("p", { children: [email && _jsxs(_Fragment, { children: ["You are signed in as ", _jsx("strong", { children: email }), ". "] }), "If your plan is on another account, sign out and sign in with that one."] }), _jsx("p", { className: "text-[13px] text-text-muted italic mt-2 animate-pulse", children: "This app unlocks by itself as soon as this account has an active plan..." })] })) : (_jsxs("div", { className: "bg-bg-panel/60 p-4 rounded-xl border border-border-color/50 text-body-sm text-text-secondary leading-relaxed space-y-3", children: [_jsx("p", { className: "font-semibold text-text-primary", children: "To activate this device and unlock access:" }), _jsxs("ol", { className: "list-decimal pl-4 space-y-2", children: [_jsxs("li", { children: ["Open your web browser and visit ", _jsx("strong", { className: "text-cyan", children: "marinersentinel.com" }), "."] }), _jsxs("li", { children: ["Sign in using your registered email: ", _jsx("strong", { children: email }), "."] }), _jsx("li", { children: "Choose a subscription plan and complete checkout." })] }), _jsx("p", { className: "text-[13px] text-text-muted italic mt-2 animate-pulse", children: "This app will detect your payment and unlock automatically in the background..." })] })), _jsxs("div", { className: "flex flex-col gap-3", children: [_jsxs("div", { className: "flex gap-3", children: [_jsxs("button", { onClick: triggerManualCheck, disabled: loading, className: "flex-1 bg-cyan hover:bg-cyan text-bg-app font-bold py-3 px-4 rounded-md transition-all flex items-center justify-center gap-2 disabled:opacity-50", children: [_jsx(RefreshCw, { className: `w-4 h-4 ${loading ? 'animate-spin' : ''}` }), loading ? 'Checking...' : 'Check Again'] }), _jsxs("button", { onClick: handleSignOut, disabled: loading, className: "px-4 py-3 bg-bg-card-hover hover:bg-bg-highest text-text-primary font-bold rounded-md transition-colors flex items-center justify-center gap-2 disabled:opacity-50", children: [_jsx(LogOut, { className: "w-4 h-4" }), "Sign Out"] })] }), _jsxs("button", { type: "button", onClick: openDeleteAccount, className: "w-full text-body-sm text-text-secondary hover:text-red font-semibold py-2 flex items-center justify-center gap-2 transition-colors", children: [_jsx(Trash2, { className: "w-4 h-4" }), "Delete account"] }), _jsx("p", { className: "-mt-2 text-[13px] text-text-muted text-center", children: "Opens our website, where you sign in again to confirm." }), allowOfflineMode && (_jsxs(_Fragment, { children: [_jsxs("div", { className: "relative flex py-1 items-center", children: [_jsx("div", { className: "flex-grow border-t border-border-color" }), _jsx("span", { className: "flex-shrink mx-4 text-text-muted text-[13px] font-semibold uppercase tracking-wider", children: "or" }), _jsx("div", { className: "flex-grow border-t border-border-color" })] }), _jsx("button", { onClick: onAuthenticated, className: "w-full bg-bg-card-hover hover:bg-bg-card-hover text-text-secondary font-semibold py-2.5 px-4 rounded-md transition-all border border-border-color text-body-sm", children: "Run Offline (Local-Only Mode)" })] }))] })] }) }));
     }
-    return (_jsx("div", { className: "min-h-screen bg-bg-panel flex items-center justify-center text-text-primary p-4", children: _jsxs("div", { className: "max-w-md w-full bg-bg-card rounded-xl border border-border-color shadow-2xl overflow-hidden", children: [_jsxs("div", { className: "p-8 text-center bg-bg-card border-b border-border-color", children: [brandIcon && (_jsx("div", { className: "mx-auto bg-cyan/20 w-16 h-16 rounded-full flex items-center justify-center mb-4 border border-cyan/50 text-cyan [&>svg]:w-8 [&>svg]:h-8", "aria-hidden": true, "data-testid": "auth-brand-icon", children: brandIcon })), _jsx("h1", { className: "text-2xl font-heading font-semibold text-text-primary", children: appName }), _jsx("p", { className: "text-sm text-text-secondary mt-2", children: isRegistering ? 'Create your credentials for free' : 'Sign in to continue' })] }), _jsxs("form", { onSubmit: isRegistering ? handleSignUp : handleLogin, className: "p-8 space-y-6", children: [error && (_jsxs("div", { className: "bg-red/10 border border-red/50 p-4 rounded-md flex items-start gap-3", children: [_jsx(AlertTriangle, { className: "w-5 h-5 text-red shrink-0 mt-0.5" }), _jsx("p", { className: "text-sm text-red", children: error })] })), _jsxs("div", { className: "space-y-4", children: [_jsxs("div", { children: [_jsx("label", { className: "block text-label text-text-secondary mb-2", children: "Email" }), _jsx("input", { type: "email", value: email, onChange: (e) => setEmail(e.target.value), className: "w-full bg-bg-panel border border-border-color rounded-md px-4 py-3 text-text-primary focus:outline-none focus:border-cyan focus:ring-1 focus:ring-cyan transition-colors", placeholder: "captain@vessel.com", required: true })] }), _jsxs("div", { children: [_jsx("label", { className: "block text-label text-text-secondary mb-2", children: "Password" }), _jsx("input", { type: "password", value: password, onChange: (e) => setPassword(e.target.value), className: "w-full bg-bg-panel border border-border-color rounded-md px-4 py-3 text-text-primary focus:outline-none focus:border-cyan focus:ring-1 focus:ring-cyan transition-colors", placeholder: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022", required: true }), !isRegistering && (_jsx("button", { type: "button", onClick: () => openWebsitePage(PASSWORD_RESET_URL), className: "mt-2 text-body-sm text-cyan hover:underline", children: "Forgot your password?" }))] })] }), isRegistering && (_jsxs("label", { className: "flex items-start gap-3 text-body-sm text-text-secondary cursor-pointer", children: [_jsx("input", { type: "checkbox", checked: ageConfirmed, onChange: (e) => setAgeConfirmed(e.target.checked), className: "mt-0.5 h-5 w-5 shrink-0 accent-cyan cursor-pointer", required: true }), _jsx("span", { children: AGE_CONFIRMATION_LABEL })] })), isRegistering && termsVersion && (_jsxs("div", { className: "flex items-start gap-3 text-body-sm text-text-secondary", children: [_jsx("input", { type: "checkbox", checked: termsAgreed, onChange: (e) => setTermsAgreed(e.target.checked), "aria-label": TERMS_AGREEMENT_LABEL, className: "mt-0.5 h-5 w-5 shrink-0 accent-cyan cursor-pointer", required: true }), _jsxs("span", { className: "cursor-pointer", onClick: (e) => {
+    return (_jsx("div", { className: "min-h-screen bg-bg-panel flex items-center justify-center text-text-primary p-4", children: _jsxs("div", { className: "max-w-md w-full bg-bg-card rounded-xl border border-border-color shadow-2xl overflow-hidden", children: [_jsxs("div", { className: "p-8 text-center bg-bg-card border-b border-border-color", children: [brandIcon && (_jsx("div", { className: "mx-auto bg-cyan/20 w-16 h-16 rounded-full flex items-center justify-center mb-4 border border-cyan/50 text-cyan [&>svg]:w-8 [&>svg]:h-8", "aria-hidden": true, "data-testid": "auth-brand-icon", children: brandIcon })), _jsx("h1", { className: "text-2xl font-heading font-semibold text-text-primary", children: appName }), _jsx("p", { className: "text-sm text-text-secondary mt-2", children: confirmingEmail ? 'Check your email' : isRegistering ? 'Create your credentials for free' : 'Sign in to continue' })] }), confirmingEmail ? (_jsxs("div", { className: "p-8 space-y-6", children: [error && (_jsxs("div", { role: "alert", className: "bg-red/10 border border-red/50 p-4 rounded-md flex items-start gap-3", children: [_jsx(AlertTriangle, { className: "w-5 h-5 text-red shrink-0 mt-0.5" }), _jsx("p", { className: "text-sm text-red", children: error })] })), _jsxs("div", { className: "space-y-3 text-sm text-text-secondary leading-relaxed", children: [_jsxs("p", { children: ["We sent a link to", ' ', _jsx("span", { className: "font-semibold text-text-primary break-all", children: confirmingEmail }), ". Open it, on this device or another, to confirm the address. Then come back here and sign in."] }), _jsx("p", { role: "status", children: emailSentAgain
+                                        ? 'We have sent the email again. Use the link in the newest one.'
+                                        : 'It can take a few minutes. Check the spam folder if it does not arrive.' })] }), _jsx("button", { type: "button", onClick: () => handleLogin(), disabled: loading, className: "w-full bg-cyan hover:bg-cyan text-bg-app font-bold py-3 px-4 rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed", children: loading ? 'Processing...' : "I've confirmed, sign in" }), _jsxs("div", { className: "flex flex-col items-center gap-4", children: [_jsx("button", { type: "button", onClick: handleResendConfirmation, disabled: loading, className: "text-body-sm font-semibold text-cyan hover:underline disabled:opacity-50", children: "Send the email again" }), _jsx("button", { type: "button", onClick: () => {
+                                        setConfirmingEmail(null);
+                                        setEmailSentAgain(false);
+                                        setError('');
+                                    }, className: "text-body-sm font-semibold text-cyan hover:underline", children: "Use a different email address" })] })] })) : (_jsxs("form", { onSubmit: isRegistering ? handleSignUp : handleLogin, className: "p-8 space-y-6", children: [error && (_jsxs("div", { className: "bg-red/10 border border-red/50 p-4 rounded-md flex items-start gap-3", children: [_jsx(AlertTriangle, { className: "w-5 h-5 text-red shrink-0 mt-0.5" }), _jsx("p", { className: "text-sm text-red", children: error })] })), _jsxs("div", { className: "space-y-4", children: [_jsxs("div", { children: [_jsx("label", { className: "block text-label text-text-secondary mb-2", children: "Email" }), _jsx("input", { type: "email", value: email, onChange: (e) => setEmail(e.target.value), className: "w-full bg-bg-panel border border-border-color rounded-md px-4 py-3 text-text-primary focus:outline-none focus:border-cyan focus:ring-1 focus:ring-cyan transition-colors", placeholder: "captain@vessel.com", required: true })] }), _jsxs("div", { children: [_jsx("label", { className: "block text-label text-text-secondary mb-2", children: "Password" }), _jsx("input", { type: "password", value: password, onChange: (e) => setPassword(e.target.value), className: "w-full bg-bg-panel border border-border-color rounded-md px-4 py-3 text-text-primary focus:outline-none focus:border-cyan focus:ring-1 focus:ring-cyan transition-colors", placeholder: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022", required: true }), !isRegistering && (_jsx("button", { type: "button", onClick: () => openWebsitePage(PASSWORD_RESET_URL), className: "mt-2 text-body-sm text-cyan hover:underline", children: "Forgot your password?" }))] })] }), isRegistering && (_jsxs("label", { className: "flex items-start gap-3 text-body-sm text-text-secondary cursor-pointer", children: [_jsx("input", { type: "checkbox", checked: ageConfirmed, onChange: (e) => setAgeConfirmed(e.target.checked), className: "mt-0.5 h-5 w-5 shrink-0 accent-cyan cursor-pointer", required: true }), _jsx("span", { children: AGE_CONFIRMATION_LABEL })] })), isRegistering && termsVersion && (_jsxs("div", { className: "flex items-start gap-3 text-body-sm text-text-secondary", children: [_jsx("input", { type: "checkbox", checked: termsAgreed, onChange: (e) => setTermsAgreed(e.target.checked), "aria-label": TERMS_AGREEMENT_LABEL, className: "mt-0.5 h-5 w-5 shrink-0 accent-cyan cursor-pointer", required: true }), _jsxs("span", { className: "cursor-pointer", onClick: (e) => {
                                         if (e.target.closest('button'))
                                             return;
                                         setTermsAgreed((v) => !v);
@@ -794,5 +862,5 @@ export function AuthScreen({ appName, brandIcon, appId, storage, accessStorageKe
                                             setIsRegistering(!isRegistering);
                                             setAgeConfirmed(false);
                                             setError('');
-                                        }, className: "text-body-sm font-semibold text-cyan hover:text-cyan transition-colors", children: isRegistering ? 'Already have an account? Sign In' : "Don't have an account? Create one" }) }), allowOfflineMode && (_jsxs(_Fragment, { children: [_jsxs("div", { className: "relative flex py-2 items-center", children: [_jsx("div", { className: "flex-grow border-t border-border-color" }), _jsx("span", { className: "flex-shrink mx-4 text-text-muted text-[13px] font-semibold uppercase tracking-wider", children: "or" }), _jsx("div", { className: "flex-grow border-t border-border-color" })] }), _jsx("button", { type: "button", onClick: onAuthenticated, className: "w-full bg-bg-card-hover hover:bg-bg-highest text-text-primary font-semibold py-2.5 px-4 rounded-md transition-all border border-border-color cursor-pointer text-sm", children: "Run Offline (Local-Only Mode)" })] }))] })] })] }) }));
+                                        }, className: "text-body-sm font-semibold text-cyan hover:text-cyan transition-colors", children: isRegistering ? 'Already have an account? Sign In' : "Don't have an account? Create one" }) }), allowOfflineMode && (_jsxs(_Fragment, { children: [_jsxs("div", { className: "relative flex py-2 items-center", children: [_jsx("div", { className: "flex-grow border-t border-border-color" }), _jsx("span", { className: "flex-shrink mx-4 text-text-muted text-[13px] font-semibold uppercase tracking-wider", children: "or" }), _jsx("div", { className: "flex-grow border-t border-border-color" })] }), _jsx("button", { type: "button", onClick: onAuthenticated, className: "w-full bg-bg-card-hover hover:bg-bg-highest text-text-primary font-semibold py-2.5 px-4 rounded-md transition-all border border-border-color cursor-pointer text-sm", children: "Run Offline (Local-Only Mode)" })] }))] })] }))] }) }));
 }
