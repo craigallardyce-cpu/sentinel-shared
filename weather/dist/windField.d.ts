@@ -93,13 +93,6 @@ export declare function fromComponents(u: number, v: number): WindSample;
  */
 export declare function fetchWindField(bounds: Bounds, options?: WindFieldOptions): Promise<WindField>;
 /**
- * A sampler over a fetched field, for the router to call.
- *
- * Returns null outside the grid in space or time rather than clamping to the
- * edge: a router told the wind at the boundary continues forever will happily
- * plan a passage through forecast it does not have.
- */
-/**
  * The last hour a wind field covers in full, epoch ms, or null if it covers none.
  *
  * What `routeIsochrone`'s `forecastEndsMs` wants. The last entry of `times` is
@@ -111,4 +104,11 @@ export declare function fetchWindField(bounds: Bounds, options?: WindFieldOption
  * that it met a calm.
  */
 export declare function forecastEndOf(field: WindField): number | null;
+/**
+ * A sampler over a fetched field, for the router to call.
+ *
+ * Returns null outside the grid in space or time rather than clamping to the
+ * edge: a router told the wind at the boundary continues forever will happily
+ * plan a passage through forecast it does not have.
+ */
 export declare function createWindSampler(field: WindField): WindSampler;

@@ -480,6 +480,24 @@ describe('a migration that could not finish (review S-09)', () => {
     expect(store.getItem(DEFAULT_MARKER_KEY)).toBeTruthy();
   });
 
+  it('does not bring back a value cleared between a failed run and the next', async () => {
+    const { store, state, account, vessel, settings, options } = setup();
+    await Promise.all([account.load(), vessel.load()]);
+    expect((await migrateLegacyKeys(options)).migrated).toHaveProperty('display.night_brightness');
+    expect(store.getItem('sentinel.display.night_brightness')).toBeTruthy();
+
+    // Taken off by hand, straight from storage, so the old key is still there.
+    store.removeItem('sentinel.display.night_brightness');
+    state.online = true;
+    const second = await migrateLegacyKeys(options);
+
+    expect(second.migrated).not.toHaveProperty('display.night_brightness');
+    expect(store.getItem('sentinel.display.night_brightness')).toBeNull();
+    // Nothing is left behind once the migration is done.
+    expect(store.getItem(`${DEFAULT_MARKER_KEY}.settled`)).toBeNull();
+    expect(settings.get('vhf.retention_days')).toBe(30);
+  });
+
   it('a dry run still writes no marker', async () => {
     const { store, state, account, vessel, options } = setup();
     state.online = true;
